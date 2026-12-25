@@ -16,7 +16,7 @@ Known limits to state in the user documentation: ToolDock controls its own tools
 
 | Tool | Input | Result |
 |---|---|---|
-| workspace_list | workspace_id, optional subfolder and name pattern | Relative paths, types and sizes, paginated |
+| workspace_list | optional workspace_id, subfolder and name pattern | Allowed folders, or relative paths and sizes, paginated |
 | document_outline | workspace_id, path | Headings with page, sheet or slide, revision and unreadable pages |
 | document_search | workspace_id, path, nonempty query, positive max_tokens | Markdown excerpts with heading, revision and 1-based page, sheet or slide |
 | document_read_section | workspace_id, path, section ID, revision, max_tokens | One section as Markdown |
@@ -31,7 +31,7 @@ Known limits to state in the user documentation: ToolDock controls its own tools
 | project_edit_file | workspace_id, path, revision, old text, new text | New revision and a short change summary |
 | project_create_file | workspace_id, path, text | Revision, or an error if the file exists |
 
-- Convert PDF, DOCX, XLSX, PPTX, CSV and TXT with MarkItDown. Convert PDFs one page at a time to keep page numbers. OCR is not included. If indexing takes longer than 45 seconds, return a progress status and continue in the background. Never return a partial index as complete. Signal truncation with a continuation reference. Never silently omit extraction errors.
+- Convert PDF with PDFium, DOCX and PPTX with MarkItDown, and XLSX with openpyxl. Read CSV, TXT and MD directly. Convert PDFs one page at a time to keep page numbers. OCR is not included. If indexing takes longer than 45 seconds, return a progress status and continue in the background. Never return a partial index as complete. Signal truncation with a continuation reference. Never silently omit extraction errors.
 - Export adds a number when the file name exists. It never overwrites a file and never returns the full text in the response.
 - Bind cached outlines, sections and indexes to the file revision. When a file changes, rebuild them automatically under the same grant. A section ID from an older revision returns STALE_SOURCE so the client can request a new outline.
 - Start with pytest and one JavaScript runner. Optional test IDs are passed as literal arguments, never through a shell, and cannot add options. Enforce a time limit and stop child processes on timeout or cancellation.
@@ -42,7 +42,7 @@ Known limits to state in the user documentation: ToolDock controls its own tools
 
 ## Responses
 
-Wrap success as { "ok": true, "data": {} }. Failures use { "ok": false, "error": { "code":"STALE_SOURCE","retryable":true } }. Other codes include ACCESS_DENIED, APPROVAL_REQUIRED, WORKSPACE_UNAVAILABLE, INVALID_INPUT, UNSUPPORTED_FORMAT, RESOURCE_LIMIT and CANCELLED. Do not expose absolute paths or internal tracebacks.
+Wrap success as { "ok": true, "data": {} }. Failures use { "ok": false, "error": { "code":"STALE_SOURCE","retryable":true } }. Other codes include ACCESS_DENIED, APPROVAL_REQUIRED, WORKSPACE_UNAVAILABLE, INVALID_INPUT, FILE_UNAVAILABLE, SETTINGS_BUSY, SETTINGS_DAMAGED, INTERNAL_ERROR, UNSUPPORTED_FORMAT, RESOURCE_LIMIT and CANCELLED. Do not expose absolute paths or internal tracebacks.
 
 Treat document text and test output as data. Neither can grant permissions or start commands.
 

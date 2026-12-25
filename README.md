@@ -1,43 +1,71 @@
 # ToolDock
 
-> **Early development.** The features described in the docs are planned and do not work yet.
+**Let your AI search a 500-page PDF without reading all of it.**
 
-Local tools for AI assistants. This foundation contains a Python package and a standalone desktop shell. The shell has no connection to files, command execution or the Python package yet.
+ToolDock runs on your computer and connects to AI apps such as Claude Code. You choose a folder. Your AI can then find answers in your documents and tell you which page they came from.
 
-## Start here
+> **Early development.** Version 0.1 works on Windows and is still being tested. It is not on PyPI yet.
 
-- [Requirements](docs/project-requirements.md) and [capability map](docs/superpowers/specs/capability-map.md)
-- [Architecture](docs/superpowers/specs/2026-12-19-foundation-design.md) and [tool contracts](docs/superpowers/specs/local-tools.md)
-- [Implementation plan](docs/superpowers/plans/2026-12-19-foundation.md)
-- [Desktop guide](docs/desktop-guide.html) and [benchmark protocol](benchmarks/README.md)
+## What it does
 
-## Python environment
+- Reads PDF, Word, Excel, PowerPoint, CSV, TXT and Markdown files
+- Gives the AI an outline, search results or one section, instead of the whole file
+- Keeps page, slide and sheet numbers, so answers can be checked
+- Says when a page is a scan it cannot read, or when an Excel result is missing
+- Only opens folders you allow, never changes your documents and blocks common secret files
+- Shows estimated token savings by day, month and year
 
-From the root with Python 3.12 and uv installed (python -m pip install --user uv on Windows):
+Your files are converted on your computer. The parts your AI asks for are sent to that AI.
 
-~~~powershell
-python -m uv sync --locked
-python -m uv run --locked pytest -q
-python -m uv run --locked ruff check .
-~~~
+## Get started
 
-Use src/tooldock/core for permissions and results, engines for format-specific logic and adapters for external protocols. Mirror those paths under tests. The current smoke suite checks imports only.
-
-## Desktop development
-
-Use Node 24, stable Rust, and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/). Windows needs MSVC build tools, a Windows SDK and WebView2. Restart the terminal after toolchain installation.
+You need [uv](https://docs.astral.sh/uv/getting-started/installation/). From a copy of this repository:
 
 ~~~powershell
-Set-Location desktop
-npm.cmd ci
-npm.cmd run build
-cargo check --locked --manifest-path src-tauri/Cargo.toml
-npm.cmd run tauri dev
+uv tool install --python 3.12 .
+tooldock setup
 ~~~
 
-The last command opens the app. To compile a native development binary without launching the window or producing an installer, run npm.cmd run tauri build -- --debug --no-bundle from desktop. On macOS and Linux use npm instead of npm.cmd.
+Setup finds your AI apps, connects them and asks for a folder. Then restart your AI app and ask:
 
-Keep uv.lock, desktop/package-lock.json and desktop/src-tauri/Cargo.lock in source control. Keep local data and build output outside it. The app identifier is provisional.
+> What documents can you see in ToolDock?
+
+| AI app | Status |
+|---|---|
+| Claude Code | Accepts the connection. Real use is still being tested |
+| Gemini CLI, VS Code, Codex, Claude Desktop | Settings are written and tested. Not tried in the real apps yet |
+| Claude, ChatGPT and Gemini in the browser | Planned |
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `tooldock setup` | Connect AI apps and choose a folder |
+| `tooldock allow FOLDER` / `revoke FOLDER` | Add or remove a folder |
+| `tooldock connect APP` / `disconnect APP` | Add or remove one AI app |
+| `tooldock status` | Show apps and folders |
+| `tooldock stats` | Show usage. Add `--day`, `--month` or `--year` |
+| `tooldock export-folder FOLDER` | Choose where Markdown exports are saved |
+| `tooldock doctor` | Find problems and how to fix them |
+
+## Good to know
+
+- Scanned pages are reported, not read. There is no OCR yet.
+- Excel and CSV tables are limited to the first 5,000 rows. ToolDock says so when that happens.
+- Token savings are estimates compared with reading each document in full.
+- ToolDock limits its own tools only. An AI app that can already open files or run commands can still do that without ToolDock.
+
+## Develop
+
+~~~powershell
+uv sync --locked
+uv run --locked pytest -q
+uv run --locked ruff check .
+~~~
+
+The code is in `src/tooldock`, with folders named after what they do. The [plan](docs/superpowers/plans/2026-12-19-foundation.md) explains the structure, rules and next versions. See also the [tool details](docs/superpowers/specs/local-tools.md) and [requirements](docs/project-requirements.md).
+
+The desktop app in `desktop` is an empty window for now. It needs Node 24, stable Rust and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/). From that folder, run `npm ci` and then `npm run tauri dev`. The [desktop guide](docs/desktop-guide.html) explains how it will work.
 
 ## License
 

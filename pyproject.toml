@@ -1,21 +1,32 @@
 [project]
 name = "tooldock"
 version = "0.1.0"
+description = "Lets AI apps search your documents without reading all of them."
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 requires-python = ">=3.12,<3.13"
 dependencies = [
-  "pydantic>=2,<3", "mcp>=1,<2", "openpyxl>=3.1", "duckdb>=1",
-  "pdfplumber>=0.11", "fastapi>=0.115",
+  "mcp>=1.20,<2",
+  "pydantic>=2,<3",
+  "markitdown[docx,pptx]>=0.1.6,<0.2",
+  "openpyxl>=3.1",
+  "pypdfium2>=5,<6",
 ]
+
+[project.scripts]
+tooldock = "tooldock.cli:main"
 
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff"]
+dev = ["pytest>=8", "ruff", "fpdf2>=2.8", "python-docx>=1.1"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
 [tool.ruff]
 target-version = "py312"
+line-length = 100

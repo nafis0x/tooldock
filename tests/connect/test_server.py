@@ -1,0 +1,234 @@
+"""The MCP server, started as a real process the way AI apps start it."""
+
+import json
+import os
+import subprocess
+import sys
+import time
+
+import anyio
+import pytest
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+
+from tests.documents.samples import pdf
+from tooldock.cli import main
+from tooldock.connect.app import start_command
+
+
+def talk(connection_id: str, work, cwd=None):
+    """Start ToolDock, run some requests and return their result."""
+
+    async def run():
+        command, *arguments = start_command(connection_id)
+        program = StdioServerParameters(
+            command=command, args=arguments, env=dict(os.environ), cwd=cwd
+        )
+        with anyio.fail_after(60):
+            async with (
+                stdio_client(program, errlog=ignored) as streams,
+                ClientSession(*streams) as session,
+            ):
+                await session.initialize()
+                return await work(session)
+
+    with open(os.devnull, "w") as ignored:
+        return anyio.run(run)
+
+
+def answer(result) -> dict:
+    return json.loads(result.content[0].text)
+
+
+def test_same_answers_as_the_command_line(client, docs, capsys):
+    (docs / "a.pdf").write_bytes(pdf([[("h1", "Terms"), ("text", "Pay within thirty days.")]]))
+    client.manager.allow(docs)
+    workspace = client.data("workspace_list")["workspaces"][0]["workspace_id"]
+    requests = [
+        ("workspace_list", {}),
+        ("document_search", {"workspace_id": workspace, "path": "a.pdf", "query": "thirty"}),
+        ("document_outline", {"workspace_id": workspace, "path": "../x.pdf"}),
+        ("document_outline", {"workspace_id": workspace}),
+    ]
+
+    async def work(session):
+        return [answer(await session.call_tool(name, arguments)) for name, arguments in requests]
+
+    from_server = talk(client.connection_id, work)
+    for (name, arguments), expected in zip(requests, from_server, strict=True):
+        code = main(["call", name, json.dumps(arguments)])
+        assert json.loads(capsys.readouterr().out) == expected and code == (
+            0 if expected["ok"] else 1
+        )
+    assert [response["ok"] for response in from_server] == [True, True, False, False]
+
+
+def test_tool_list_is_small_and_clear(client):
+    async def work(session):
+        return (await session.list_tools()).tools
+
+    listed = talk(client.connection_id, work)
+    assert len(listed) == 5
+    assert sum(len(t.description) + len(json.dumps(t.inputSchema)) for t in listed) < 6000
+
+
+def test_many_requests_at_once(client, docs):
+    for number in range(8):
+        (docs / f"{number}.txt").write_text(f"unique{number}")
+    workspace = client.allow(docs)
+
+    async def work(session):
+        found = {}
+
+        async def one(number):
+            arguments = {
+                "workspace_id": workspace,
+                "path": f"{number}.txt",
+                "query": f"unique{number}",
+            }
+            found[number] = answer(await session.call_tool("document_search", arguments))
+
+        async with anyio.create_task_group() as group:
+            for number in range(8):
+                group.start_soon(one, number)
+        return found
+
+    for number, response in talk(client.connection_id, work).items():
+        assert f"unique{number}" in response["data"]["matches"][0]["text"]
+
+
+def test_revoking_applies_without_a_restart(client, docs):
+    workspace = client.allow(docs)
+
+    async def work(session):
+        before = await session.call_tool("workspace_list", {"workspace_id": workspace})
+        client.manager.revoke(docs)
+        after = await session.call_tool("workspace_list", {"workspace_id": workspace})
+        return answer(before), after
+
+    before, after = talk(client.connection_id, work)
+    assert before["ok"] and after.isError and answer(after)["error"]["code"] == "ACCESS_DENIED"
+
+
+def test_unknown_connection_is_told_what_to_do():
+    async def work(session):
+        return answer(await session.call_tool("workspace_list", {}))
+
+    assert "tooldock setup" in talk("made-up", work)["error"]["message"]
+
+
+def test_files_in_the_open_project_cannot_replace_tooldock(client, tmp_path):
+    project = tmp_path / "project"
+    (project / "tooldock").mkdir(parents=True)
+    for name in ("tooldock/__init__.py", "mcp.py", "json.py", "anyio.py"):
+        (project / name).write_text("raise SystemExit('hijacked')")
+
+    async def work(session):
+        return len((await session.list_tools()).tools)
+
+    assert talk(client.connection_id, work, cwd=project) == 5
+
+
+def start(connection_id: str) -> subprocess.Popen:
+    process = subprocess.Popen(
+        start_command(connection_id),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    hello = {
+        "protocolVersion": "2025-06-18",
+        "capabilities": {},
+        "clientInfo": {"name": "t", "version": "1"},
+    }
+    send(process, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": hello})
+    json.loads(process.stdout.readline())
+    send(process, {"jsonrpc": "2.0", "method": "notifications/initialized"})
+    return process
+
+
+def send(process: subprocess.Popen, message: dict) -> None:
+    process.stdin.write(json.dumps(message).encode() + b"\n")
+    process.stdin.flush()
+
+
+def repeat_pages(content: bytes, times: int) -> bytes:
+    """Make a PDF that takes long enough to convert for the test to interrupt it."""
+    import io
+
+    import pypdfium2 as pdfium
+
+    source, target, buffer = pdfium.PdfDocument(content), pdfium.PdfDocument.new(), io.BytesIO()
+    for _ in range(times):
+        target.import_pages(source)
+    target.save(buffer)
+    return buffer.getvalue()
+
+
+def helpers_running(marker: str) -> bool:
+    if sys.platform == "win32":
+        command = (
+            "Get-CimInstance Win32_Process -Filter \"Name like 'python%'\" | "
+            'ForEach-Object { "$($_.ParentProcessId) $($_.CommandLine)" }'
+        )
+        listing = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", command],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+    else:
+        listing = subprocess.run(
+            ["ps", "-eo", "ppid,args"], check=False, capture_output=True, text=True
+        )
+    return any(
+        marker in line and "documents.worker" in line for line in listing.stdout.splitlines()
+    )
+
+
+def test_starts_quickly(client):
+    started = time.monotonic()
+    process = start(client.connection_id)
+    elapsed = time.monotonic() - started
+    process.stdin.close()
+    process.wait(10)
+    assert elapsed < 5
+
+
+@pytest.mark.parametrize("ending", ["client closes", "client crashes"])
+def test_nothing_is_left_running(client, docs, ending):
+    page = [("h1", "Title"), ("text", "Some longer text about delivery. " * 60)]
+    (docs / "big.pdf").write_bytes(repeat_pages(pdf([page] * 5), 390))
+    workspace = client.allow(docs)
+    process = start(client.connection_id)
+    arguments = {"workspace_id": workspace, "path": "big.pdf"}
+    call = {"name": "document_outline", "arguments": arguments}
+    send(process, {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": call})
+    deadline = time.monotonic() + 20
+    while not helpers_running("tooldock") and time.monotonic() < deadline:
+        time.sleep(0.2)
+    assert helpers_running("tooldock"), "the conversion never started"
+    if ending == "client closes":
+        process.stdin.close()
+        assert process.wait(10) == 0
+    else:
+        process.kill()
+        process.wait(10)
+    deadline = time.monotonic() + 15
+    while helpers_running("tooldock") and time.monotonic() < deadline:
+        time.sleep(0.5)
+    assert not helpers_running("tooldock")
+
+
+def test_piped_arguments_in_any_language(client, docs):
+    (docs / "চুক্তি.txt").write_text("মেয়াদ দুই বছর", encoding="utf-8")
+    client.manager.allow(docs)
+    workspace = client.data("workspace_list")["workspaces"][0]["workspace_id"]
+    arguments = {"workspace_id": workspace, "path": "চুক্তি.txt", "query": "মেয়াদ"}
+    done = subprocess.run(
+        [sys.executable, "-P", "-m", "tooldock", "call", "document_search", "-"],
+        input=json.dumps(arguments, ensure_ascii=False).encode(),
+        capture_output=True,
+        check=True,
+    )
+    assert "দুই বছর" in json.loads(done.stdout)["data"]["matches"][0]["text"]

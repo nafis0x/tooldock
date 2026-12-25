@@ -8,7 +8,7 @@ Revised 25 December 2026. Workbook inspection moved out of the first release.
 
 **Architecture:** A Python package owns permissions, documents and test runs. MCP and CLI adapters call the same services. The desktop app and website connection come after both features work locally.
 
-**Tech Stack:** Python 3.12, uv, pytest, MCP, MarkItDown, pypdfium2, SQLite. Later Rust, Tauri 2, TypeScript, React, Vite.
+**Tech Stack:** Python 3.12, uv, pytest, MCP, pypdfium2, MarkItDown, openpyxl, SQLite. Later Rust, Tauri 2, TypeScript, React, Vite.
 
 **Spec:** [Design](../specs/2026-12-19-foundation-design.md) and [contracts](../specs/local-tools.md)
 
@@ -204,18 +204,25 @@ ToolDock/
     mcp_server.py       where AI apps connect
     tools.py            the list of tools, shared by both files above
     errors.py           all error codes and messages
+    tokens.py           estimates token counts
     permissions/
       folders.py        which folders an AI can read
+      listing.py        shows the files in a folder
+      blocked.py        secret places that are never opened
       commands.py       which commands the user approved (task 5)
     connect/
       setup.py          finds AI apps and guides the user
+      manage.py         connects apps and allows folders
       doctor.py         finds setup problems
       claude_code.py    one file for each AI app
     documents/
       convert.py        file to Markdown
       worker.py         runs the conversion in a separate process
+      tables.py         finds bordered tables in PDFs
+      index.py          reuses saved documents or converts new ones
       outline.py        headings, pages and sections
       search.py         finds text and returns excerpts
+      reader.py         builds the answers for the AI
     terminal/           added in task 5
       runner.py         starts and stops commands
       reports.py        turns test output into short results
@@ -227,7 +234,9 @@ ToolDock/
       database.py       settings and permissions
       cache.py          saved document indexes
     system/
-      processes.py      time and memory limits
+      processes.py      memory limits and stopping helpers
+      paths.py          where files are kept
+      log.py            local error log without document text
   desktop/              the desktop app window (task 6)
   tests/                same folder names as src/tooldock
   docs/                 plans and specifications
@@ -249,9 +258,9 @@ ToolDock/
 - [x] Install desktop packages. Run npm run build and npm run tauri build -- --debug --no-bundle from desktop. Verified on Windows with Rust 1.100.1.
 - [x] Verify all three lockfiles exist and exclude local caches and binaries.
 - [x] Put the project under version control.
-- [ ] Confirm the README setup steps work in a new terminal, including finding uv.
-- [ ] Rename the empty core, engines and adapters folders to the structure above, and update the README.
-- [ ] Run tests and lint automatically on Windows, macOS and Linux for every push.
+- [x] Confirm the README setup steps work in a new environment. Tested on Windows in a folder with spaces and Bangla letters.
+- [x] Rename the empty core, engines and adapters folders to the structure above, and update the README.
+- [ ] Run tests and lint automatically on Windows, macOS and Linux for every push. The workflow is written but has not run yet.
 
 **Done when** a new contributor can follow the README and all checks pass on three systems.
 
@@ -268,10 +277,10 @@ Files: `storage/database.py`, `permissions/folders.py`, `errors.py` and `cli.py`
 5. Hash the opened file. The hash is its revision. Later steps use this open file, never the path again.
 
 **Steps**
-- [ ] Create the database with connections, grants and a schema version.
-- [ ] Implement resolve_read(connection, workspace_id, relative_path).
-- [ ] Add allow, revoke and status.
-- [ ] Start it once, review and commit.
+- [x] Create the database with connections, grants and a schema version.
+- [x] Implement resolve_read(connection, workspace_id, relative_path).
+- [x] Add allow, revoke and status.
+- [x] Start it once and review.
 
 | Edge case | Expected |
 |---|---|
@@ -302,9 +311,9 @@ Known limit: a hard link inside the folder looks like an ordinary file, so its o
 Files: `tools.py`, `mcp_server.py` and `connect/`.
 
 **Steps**
-- [ ] Implement workspace_list once in tools.py, then expose it through MCP and `tooldock call`.
-- [ ] Implement `serve`, `setup`, `connect`, `disconnect` and `doctor`.
-- [ ] Connect Claude Code first, then Claude Desktop, VS Code, Gemini CLI and Codex.
+- [x] Implement workspace_list once in tools.py, then expose it through MCP and `tooldock call`.
+- [x] Implement `serve`, `setup`, `connect`, `disconnect` and `doctor`.
+- [ ] Settings for all five apps are tested. Ask a real question in each: Claude Code first, then Claude Desktop, VS Code, Gemini CLI and Codex.
 - [ ] Publish a compatibility table with versions, setup steps, limits and failures.
 
 | Edge case | Expected |
@@ -330,13 +339,24 @@ Files: `tools.py`, `mcp_server.py` and `connect/`.
 ## 4. Markdown converter
 **Result:** the AI finds an answer in a long document by reading only the relevant sections.
 
-**Method:** use Microsoft MarkItDown (MIT license), the same method as the owner's existing converter, for PDF, DOCX, XLSX, PPTX, CSV and TXT. Install MarkItDown as a package and write a small ToolDock wrapper around it. Do not copy the existing converter, because it is built for web uploads. Use it as a reference for:
+**Method:** use Microsoft MarkItDown for Word and PowerPoint, PDFium for PDF, and openpyxl for Excel. ToolDock reads CSV and text itself. Install these as packages and write a small wrapper. Do not copy the existing converter, because it is built for web uploads. Use it as a reference for:
 - Conversion in a separate process with time, memory and output limits.
 - The archive size check for Office files, text encoding handling and whitespace cleanup.
 
 One exception: adapt its short Windows process control module, which is self-contained and also needed to stop commands in task 5.
 
-MarkItDown alone does not return PDF page numbers or mark PDF headings. ToolDock therefore splits a PDF with pypdfium2 and converts one page at a time. In a trial on 25 December 2026 with MarkItDown 0.1.6, all 60 synthetic pages kept the correct page number, at 0.185 seconds per page against 0.173 for the whole file. At that speed a 500-page PDF takes about 90 seconds the first time. Real documents still need testing.
+**Why PDFs do not use MarkItDown:** the plan was to use it one page at a time. That worked on simple samples but not on four real PDFs in the test stage.
+
+| | MarkItDown, page by page | PDFium |
+|---|---|---|
+| Time per page | 1.1 to 1.6 seconds. A 152-page report did not finish in 110 seconds | 0.04 to 0.12 seconds. The same report took 18 seconds |
+| Two-column pages | Turned text into false tables | Correct reading order |
+| Spaces between words | Sometimes lost | Kept |
+| Borderless tables | Could separate numbers from labels | Rows stay on one line |
+
+These are single runs on one Windows computer with several PDFs converting at once. ToolDock adds headings, page numbers and bordered tables itself.
+
+**Why Excel does not use MarkItDown:** it shows empty cells and missing formula results alike as NaN and has no row limit.
 
 Files: `documents/`, `storage/cache.py` and `system/processes.py`.
 
@@ -348,13 +368,13 @@ Files: `documents/`, `storage/cache.py` and `system/processes.py`.
 5. Later calls reuse the index while the file is unchanged. Revoking a folder deletes its indexes.
 
 **Steps**
-- [ ] Record time and memory for sample PDFs, then set limits for size, pages, time and memory.
-- [ ] Add only the MarkItDown extras for these formats, and record their effect on install size and startup time.
-- [ ] Write the wrapper with ToolDock error codes, and adapt the Windows process control module.
-- [ ] Implement PDF conversion, the outline and search. Then add Word, PowerPoint, Excel, CSV and TXT.
-- [ ] Add document_outline, document_search, document_read_section and document_export_markdown to MCP and CLI.
-- [ ] Write tool descriptions that tell the AI to use the outline or search before exporting. Check that clients follow them.
-- [ ] Record usage and add `tooldock stats`, following the usage and savings section. Add command savings in task 5.
+- [x] Record time for sample PDFs and set limits: 100 MB, 2,000 pages, 15 minutes and 2 GB of memory.
+- [x] Add only the MarkItDown extras for Word and PowerPoint. The full install is about 210 MB on Windows.
+- [x] Write the wrapper with ToolDock error codes, and adapt the Windows process control module.
+- [x] Implement PDF conversion, the outline and search. Then add Word, PowerPoint, Excel, CSV and TXT.
+- [x] Add document_outline, document_search, document_read_section and document_export_markdown to MCP and CLI.
+- [ ] Tool descriptions tell the AI to use the outline or search before exporting. Check that clients follow them.
+- [x] Record usage and add `tooldock stats`, following the usage and savings section. Add command savings in task 5.
 - [ ] In the test stage, run the document trials in the [validation plan](2026-12-19-validation.md).
 
 | Edge case | Expected |

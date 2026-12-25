@@ -1,1 +1,0 @@
-Tests for src/tooldock/core. Use synthetic fixtures and isolated temporary directories.

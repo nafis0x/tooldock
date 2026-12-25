@@ -1,0 +1,96 @@
+"""Connects and disconnects AI apps, and manages which folders they can read."""
+
+import secrets
+from pathlib import Path
+
+from tooldock.connect.app import connection_in
+from tooldock.connect.apps import APPS, COMMAND_LINE
+from tooldock.connect.settings_file import ManualStepNeeded
+from tooldock.errors import INVALID_INPUT, ToolDockError
+from tooldock.permissions.folders import Folder, FolderPermissions
+from tooldock.storage.cache import DocumentCache
+from tooldock.storage.database import Database
+
+
+class Manager:
+    """Used by setup and the command line."""
+
+    def __init__(self, database: Database | None = None):
+        self.database = database or Database()
+        self.permissions = FolderPermissions(self.database)
+
+    def connection_for(self, app_name: str) -> str | None:
+        for connection in self.database.connections():
+            if connection["app"] == app_name:
+                return connection["id"]
+        return None
+
+    def prepare_connection(self, app_name: str) -> str:
+        """Return the app's connection ID, creating it the first time."""
+        existing = self.connection_for(app_name)
+        if existing:
+            return existing
+        connection_id = f"{app_name}-{secrets.token_hex(8)}"
+        self.database.add_connection(connection_id, app_name)
+        return connection_id
+
+    def is_foreign(self, app_name: str) -> bool:
+        """Say whether the app has a 'tooldock' entry that ToolDock did not make."""
+        entry = APPS[app_name].entry()
+        return entry is not None and connection_in(entry) is None
+
+    def connect(self, app_name: str) -> bool:
+        """Connect an app. Returns False when it was already set up."""
+        app = APPS[app_name]
+        connection_id = self.prepare_connection(app_name)
+        current = app.entry()
+        wanted = app.new_entry(connection_id)
+        if current and all(current.get(key) == value for key, value in wanted.items()):
+            return False
+        app.connect(connection_id)
+        return True
+
+    def disconnect(self, app_name: str) -> str | None:
+        """Remove access first, then the app's entry. Returns a note if the user must finish it."""
+        connection_id = self.connection_for(app_name)
+        if connection_id:
+            self.database.remove_connection(connection_id)
+            self._delete_unused_indexes()
+        app = APPS[app_name]
+        try:
+            if connection_in(app.entry()):
+                app.disconnect()
+        except ManualStepNeeded as problem:
+            return f"{problem} Access is off. Remove the tooldock entry when you can."
+        return None
+
+    def allow(self, folder: str | Path, app_name: str | None = None) -> tuple[Folder, list[str]]:
+        """Allow a folder for one app, or for every connected app."""
+        if app_name:
+            connection_id = self.connection_for(app_name)
+            if connection_id is None:
+                raise ToolDockError(
+                    INVALID_INPUT, f"{app_name} is not connected. Run: tooldock connect {app_name}"
+                )
+            targets = {app_name: connection_id}
+        else:
+            self.prepare_connection(COMMAND_LINE)
+            targets = {row["app"]: row["id"] for row in self.database.connections()}
+        allowed = [
+            self.permissions.allow(connection_id, folder) for connection_id in targets.values()
+        ]
+        return allowed[0], list(targets)
+
+    def revoke(self, folder: str | Path, app_name: str | None = None) -> list[str]:
+        """Remove folder access and return the apps that lost it."""
+        lost = [
+            row["app"]
+            for row in self.database.connections()
+            if app_name in (None, row["app"]) and self.permissions.revoke(row["id"], folder)
+        ]
+        self._delete_unused_indexes()
+        return lost
+
+    def _delete_unused_indexes(self) -> None:
+        self.database.delete_unused_folders()
+        DocumentCache().keep_only(self.database.folder_ids())
