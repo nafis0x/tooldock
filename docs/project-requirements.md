@@ -242,9 +242,9 @@ The first release follows this order. The [foundation plan](superpowers/plans/20
 | Step | Deliverable | Feature IDs |
 |---|---|---|
 | 1 | Folder grants and a local MCP and CLI connection | F01, F08 |
-| 2 | Markdown converter with outline, search, section reading and export for text-based PDF, Word, Excel, PowerPoint, CSV and TXT files | F05, F06, F18, part of F54 |
+| 2 | Markdown converter with outline, search, section reading and export for text-based PDF, Word, Excel, PowerPoint, CSV and TXT files | F05, F06, F18, parts of F29 and F54 |
 | 3 | Approved terminal commands, background runs, and test results for pytest and one JavaScript runner | F35, F40, parts of F34, F38 and F39 |
-| 4 | Desktop app for folders, connections and logs | Parts of F28, F42, F43 and F44 |
+| 4 | Desktop app for folders, connections, logs and usage charts | F29, parts of F28, F42, F43 and F44 |
 | 5 | Website connection, read-only at first | F27 |
 | 6 | Optional: project edits and approved commands from the browser, with isolation | F27, parts of F10 and F34 |
 

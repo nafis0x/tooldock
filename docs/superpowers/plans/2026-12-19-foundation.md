@@ -114,6 +114,7 @@ Ready. Restart your AI app, then ask: "What PDFs can you see in ToolDock?"
 | `tooldock allow FOLDER` / `revoke FOLDER` | Manage folder access for all connected local clients, or one with `--client` |
 | `tooldock status` | List clients, folders and command permissions |
 | `tooldock doctor` | Find setup problems and say how to fix each one |
+| `tooldock stats` | Show usage and estimated savings by `--day`, `--month` or `--year` |
 | `tooldock approve` | Review commands waiting for approval |
 | `tooldock call TOOL` | Run any tool directly and print JSON |
 
@@ -139,6 +140,47 @@ Rules for setup:
 | Unexpected error | Generic message to the AI. Details go to a local log without document text |
 
 Each error states whether retrying can help, so an AI does not repeat a call that cannot succeed.
+
+## Usage and savings
+
+**Result:** the user sees how much each AI app uses ToolDock and roughly how many tokens that saved, by day, month and year.
+
+```text
+> tooldock stats --month
+December 2026 (estimates)
+Full content        1,240,000 tokens
+Sent to AI            210,000 tokens
+Saved, about        1,030,000 tokens (83%)
+
+Claude Code   312 calls     Gemini CLI   48 calls
+```
+
+The numbers above are an example, not a measured result.
+
+**How savings are estimated**
+
+Saved = full content - everything ToolDock sent.
+
+- **Full content** is the whole converted document, or the full command log. Count each document version once per AI session, however many times it is searched.
+- **Everything sent** includes results, repeated reads, errors and ToolDock's own tool descriptions.
+- A full export saves nothing by itself, so it adds no savings.
+- If the AI reads more than the full document, show the negative number.
+- Always label the result as an estimate compared with reading everything. An AI that writes its own script might also have used less. The [validation plan](2026-12-19-validation.md) measures that comparison.
+
+**What ToolDock cannot see:** the user's messages, the AI's replies and its other tools. Totals therefore cover ToolDock use, not all AI use. Reading total usage from a client's own local logs, starting with Claude Code, is a possible later option that the user must turn on.
+
+**Privacy:** counts stay on the user's computer. Store the time, app, tool and sizes, never file names, searches or content. Users can turn recording off or clear it.
+
+| Edge case | Expected |
+|---|---|
+| Same document read in two sessions | Counted once in each |
+| Document changed during a session | Counted as a new version |
+| Failed or denied call | Sent tokens counted, no savings |
+| Bangla, code or other text where estimates are less accurate | Still labeled as an estimate |
+| Day or month changes during a session | Counted by the user's local date |
+| Two AI apps at once | Correct separate totals |
+| Recording fails | The AI's request still succeeds |
+| No usage yet | Clear empty message, not 0% saved |
 
 ## How we build
 
@@ -178,6 +220,9 @@ ToolDock/
       runner.py         starts and stops commands
       reports.py        turns test output into short results
       logs.py           saves logs and hides secrets
+    usage/
+      record.py         counts what was sent and saved
+      report.py         daily, monthly and yearly totals
     storage/
       database.py       settings and permissions
       cache.py          saved document indexes
@@ -309,6 +354,7 @@ Files: `documents/`, `storage/cache.py` and `system/processes.py`.
 - [ ] Implement PDF conversion, the outline and search. Then add Word, PowerPoint, Excel, CSV and TXT.
 - [ ] Add document_outline, document_search, document_read_section and document_export_markdown to MCP and CLI.
 - [ ] Write tool descriptions that tell the AI to use the outline or search before exporting. Check that clients follow them.
+- [ ] Record usage and add `tooldock stats`, following the usage and savings section. Add command savings in task 5.
 - [ ] In the test stage, run the document trials in the [validation plan](2026-12-19-validation.md).
 
 | Edge case | Expected |
@@ -395,6 +441,7 @@ Known limits: redaction catches known patterns, not every secret. Commands have 
 3. **Folders:** add by browsing or dragging, and remove.
 4. **Approvals:** exact command, project and app, with once, always and deny. Deny is the default.
 5. **Runs:** live status, full log, stop and delete.
+6. **Usage:** charts by day, month and year, with savings and a breakdown by AI app. Estimates are clearly labeled.
 
 **Steps**
 - [ ] Connect the window to the same Python services through one bundled worker, with request IDs and cleanup.
@@ -483,8 +530,8 @@ Steps:
 
 | Version | Tasks | What people can do |
 |---|---|---|
-| v0.1 | 1 to 4 | Read and search documents from local AI apps |
+| v0.1 | 1 to 4 | Read and search documents from local AI apps, and see estimated savings |
 | v0.2 | 5 | Run approved commands and tests |
-| v0.3 | 6 | Set up and control everything in a desktop app |
+| v0.3 | 6 | Set up and control everything in a desktop app, with usage charts |
 | v0.4 | 7 | Search PDFs from browser AI |
 | Later | 8 | Work on projects from the browser |
