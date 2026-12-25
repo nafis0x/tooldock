@@ -1,4 +1,4 @@
-"""Runs a helper process with a memory limit, and makes sure it never outlives ToolDock."""
+"""Starts processes that can be stopped completely and never outlive ToolDock."""
 
 import ctypes
 import os
@@ -12,7 +12,16 @@ WINDOWS = sys.platform == "win32"
 class LimitedProcess:
     """A child process whose whole process tree can be stopped at once."""
 
-    def __init__(self, command: list[str], *, memory_mb: int, environment: dict[str, str]):
+    def __init__(
+        self,
+        command: list[str],
+        *,
+        memory_mb: int | None = None,
+        environment: dict[str, str] | None = None,
+        folder: str | None = None,
+        accepts_input: bool = True,
+        errors_in_output: bool = False,
+    ):
         self._job = None
         options: dict = {}
         if WINDOWS:
@@ -22,15 +31,16 @@ class LimitedProcess:
             options["start_new_session"] = True
         self.process = subprocess.Popen(
             command,
-            stdin=subprocess.PIPE,
+            stdin=subprocess.PIPE if accepts_input else subprocess.DEVNULL,
             stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            env={**os.environ, **environment},
+            stderr=subprocess.STDOUT if errors_in_output else subprocess.DEVNULL,
+            cwd=folder,
+            env={**os.environ, **(environment or {})},
             **options,
         )
         if WINDOWS:
             try:
-                self._job = _create_job(self.process, memory_mb * 1024 * 1024)
+                self._job = _create_job(self.process, memory_mb)
                 ctypes.WinDLL("ntdll").NtResumeProcess(ctypes.c_void_p(int(self.process._handle)))
             except OSError:
                 self.process.kill()
@@ -63,7 +73,7 @@ def limit_own_memory(memory_mb: int) -> None:
         pass  # macOS does not support this limit. The time limit still applies.
 
 
-def _create_job(process: subprocess.Popen, memory_bytes: int) -> int:
+def _create_job(process: subprocess.Popen, memory_mb: int | None) -> int:
     """Put a process in a Windows job. Closing the job stops all of its processes."""
     from ctypes import wintypes
 
@@ -107,8 +117,10 @@ def _create_job(process: subprocess.Popen, memory_bytes: int) -> int:
     if not job:
         raise ctypes.WinError(ctypes.get_last_error())
     limits = ExtendedLimits()
-    limits.basic.flags = 0x200 | 0x2000  # memory for the whole job, stop all when closed
-    limits.job_memory = memory_bytes
+    limits.basic.flags = 0x2000  # Stop everything in the job when it is closed.
+    if memory_mb is not None:
+        limits.basic.flags |= 0x200  # One memory limit for the whole job.
+        limits.job_memory = memory_mb * 1024 * 1024
     if not kernel.SetInformationJobObject(
         job, 9, ctypes.byref(limits), ctypes.sizeof(limits)
     ) or not kernel.AssignProcessToJobObject(job, int(process._handle)):

@@ -1,7 +1,7 @@
 [project]
 name = "tooldock"
-version = "0.1.0"
-description = "Lets AI apps search your documents without reading all of them."
+version = "0.2.0"
+description = "Lets AI apps search documents and run commands with short results."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]

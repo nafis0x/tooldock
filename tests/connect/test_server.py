@@ -68,8 +68,8 @@ def test_tool_list_is_small_and_clear(client):
         return (await session.list_tools()).tools
 
     listed = talk(client.connection_id, work)
-    assert len(listed) == 5
-    assert sum(len(t.description) + len(json.dumps(t.inputSchema)) for t in listed) < 6000
+    assert len(listed) == 11
+    assert sum(len(t.description) + len(json.dumps(t.inputSchema)) for t in listed) < 8000
 
 
 def test_many_requests_at_once(client, docs):
@@ -126,7 +126,7 @@ def test_files_in_the_open_project_cannot_replace_tooldock(client, tmp_path):
     async def work(session):
         return len((await session.list_tools()).tools)
 
-    assert talk(client.connection_id, work, cwd=project) == 5
+    assert talk(client.connection_id, work, cwd=project) == 11
 
 
 def start(connection_id: str) -> subprocess.Popen:
@@ -218,6 +218,39 @@ def test_nothing_is_left_running(client, docs, ending):
     while helpers_running("tooldock") and time.monotonic() < deadline:
         time.sleep(0.5)
     assert not helpers_running("tooldock")
+
+
+@pytest.mark.parametrize("ending", ["client closes", "client crashes"])
+def test_commands_stop_with_the_client(client, docs, ending):
+    if ending == "client crashes" and sys.platform != "win32":
+        pytest.skip("Only Windows can stop commands after ToolDock itself was killed")
+    workspace = client.allow(docs)
+    client.manager.allow_commands(docs)
+    code = "import time\nwhile True: open('beat.txt', 'a').write('x'); time.sleep(0.05)"
+    arguments = {
+        "workspace_id": workspace,
+        "command": [sys.executable, "-c", code],
+        "background": True,
+    }
+    client.call("terminal_run", **arguments)
+    for waiting in client.manager.commands.waiting():
+        client.manager.commands.answer(waiting.id, "once")
+    process = start(client.connection_id)
+    call = {"name": "terminal_run", "arguments": arguments}
+    send(process, {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": call})
+    run = json.loads(json.loads(process.stdout.readline())["result"]["content"][0]["text"])["data"]
+    assert run["status"] == "running"
+    if ending == "client closes":
+        process.stdin.close()
+    else:
+        process.kill()
+    process.wait(10)
+    time.sleep(1)
+    size = (docs / "beat.txt").stat().st_size
+    time.sleep(1)
+    assert (docs / "beat.txt").stat().st_size == size
+    if ending == "client closes":
+        assert client.box.runs.get(run["run_id"])["status"] == "interrupted"
 
 
 def test_piped_arguments_in_any_language(client, docs):

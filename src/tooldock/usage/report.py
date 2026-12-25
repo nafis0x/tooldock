@@ -20,7 +20,7 @@ def usage_report(database: Database, period: str, when: str | None = None) -> di
     return {
         "period": prefix,
         "estimated": True,
-        "compared_with": "reading every opened document in full",
+        "compared_with": "reading every opened document and command log in full",
         "full_tokens": full,
         "sent_tokens": sent,
         "saved_tokens": full - sent,
@@ -44,5 +44,5 @@ def report_text(report: dict, titles: dict[str, str]) -> str:
     lines += [
         f"{titles.get(app, app)}: {total['calls']:,} calls" for app, total in report["apps"].items()
     ]
-    lines += ["", "Compared with reading every opened document in full."]
+    lines += ["", "Compared with reading every opened document and command log in full."]
     return "\n".join(lines)

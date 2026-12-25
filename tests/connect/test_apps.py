@@ -94,7 +94,7 @@ def test_unusual_codex_settings_are_never_changed(text):
 
 def test_another_programs_entry_is_not_replaced(monkeypatch):
     path = write("gemini-cli", '{"mcpServers": {"tooldock": {"command": "someone-else"}}}')
-    monkeypatch.setattr("sys.stdin.isatty", lambda: False, raising=False)
+    monkeypatch.setattr("tooldock.cli.person_is_typing", lambda: False)
     assert main(["connect", "gemini-cli"]) == 1
     assert main(["disconnect", "gemini-cli"]) == 0
     assert "someone-else" in path.read_text()

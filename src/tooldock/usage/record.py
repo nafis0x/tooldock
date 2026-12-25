@@ -16,11 +16,11 @@ class UsageRecorder:
         self.app = app
         self._counted: set[str] = set()
 
-    def record(self, tool: str, sent_tokens: int, document: tuple[str, int] | None = None) -> None:
-        """Add one call. A document's full size counts once per session and version."""
+    def record(self, tool: str, sent_tokens: int, source: tuple[str, int] | None = None) -> None:
+        """Add one call. The full size of a document version or log counts once per session."""
         full_tokens = 0
-        if document is not None and document[0] not in self._counted:
-            full_tokens = document[1]
+        if source is not None and source[0] not in self._counted:
+            full_tokens = source[1]
         try:
             if self.database.setting(RECORDING_SETTING) == "off":
                 return
@@ -28,5 +28,5 @@ class UsageRecorder:
             self.database.add_usage(date, self.app, tool, 1, sent_tokens, full_tokens)
         except ToolDockError:
             return  # Counting must never break the AI's request.
-        if document is not None:
-            self._counted.add(document[0])
+        if source is not None:
+            self._counted.add(source[0])

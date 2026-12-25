@@ -1,1 +1,1 @@
-"""Lets AI apps search your documents without reading all of them."""
+"""Lets AI apps search documents and run commands with short results."""

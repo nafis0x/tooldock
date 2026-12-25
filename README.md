@@ -1,10 +1,10 @@
 # ToolDock
 
-**Let your AI search a 500-page PDF without reading all of it.**
+**Let your AI search a 500-page PDF or a 2,000-test run without reading all of it.**
 
-ToolDock runs on your computer and connects to AI apps such as Claude Code. You choose a folder. Your AI can then find answers in your documents and tell you which page they came from.
+ToolDock runs on your computer and connects to AI apps such as Claude Code. You choose a folder. Your AI can then find answers in your documents, with page numbers, and run the commands you approve.
 
-> **Early development.** Version 0.1 works on Windows and is still being tested. It is not on PyPI yet.
+> **Early development.** Version 0.2 works on Windows and is still being tested. Mac and Linux have known test failures. It is not on PyPI yet.
 
 ## What it does
 
@@ -12,10 +12,12 @@ ToolDock runs on your computer and connects to AI apps such as Claude Code. You 
 - Gives the AI an outline, search results or one section, instead of the whole file
 - Keeps page, slide and sheet numbers, so answers can be checked
 - Says when a page is a scan it cannot read, or when an Excel result is missing
+- Runs commands you approve and returns a short result, with the full log one request away
+- Counts pytest, Vitest and Jest results exactly, and never calls an unfinished run passed
 - Only opens folders you allow, never changes your documents and blocks common secret files
 - Shows estimated token savings by day, month and year
 
-Your files are converted on your computer. The parts your AI asks for are sent to that AI.
+Your files are converted on your computer. The parts and results your AI asks for are sent to that AI.
 
 ## Get started
 
@@ -36,6 +38,17 @@ Setup finds your AI apps, connects them and asks for a folder. Then restart your
 | Gemini CLI, VS Code, Codex, Claude Desktop | Settings are written and tested. Not tried in the real apps yet |
 | Claude, ChatGPT and Gemini in the browser | Planned |
 
+## Run commands and tests
+
+Commands are off until you turn them on for a folder:
+
+~~~powershell
+tooldock allow-commands D:\Projects\shop
+tooldock approve --watch
+~~~
+
+Keep the second command open while you work. It shows each new command and lets you allow it once, always or never. Long commands continue in the background.
+
 ## Commands
 
 | Command | What it does |
@@ -43,6 +56,9 @@ Setup finds your AI apps, connects them and asks for a folder. Then restart your
 | `tooldock setup` | Connect AI apps and choose a folder |
 | `tooldock allow FOLDER` / `revoke FOLDER` | Add or remove a folder |
 | `tooldock connect APP` / `disconnect APP` | Add or remove one AI app |
+| `tooldock allow-commands FOLDER` / `stop-commands FOLDER` | Turn AI commands on or off in a folder |
+| `tooldock approve` | Answer waiting requests. Add `--watch` to stay open |
+| `tooldock runs` | Show recent commands. Add a run ID for its log, or `--clear` |
 | `tooldock status` | Show apps and folders |
 | `tooldock stats` | Show usage. Add `--day`, `--month` or `--year` |
 | `tooldock export-folder FOLDER` | Choose where Markdown exports are saved |
@@ -52,7 +68,9 @@ Setup finds your AI apps, connects them and asks for a folder. Then restart your
 
 - Scanned pages are reported, not read. There is no OCR yet.
 - Excel and CSV tables are limited to the first 5,000 rows. ToolDock says so when that happens.
-- Token savings are estimates compared with reading each document in full.
+- Approved commands run with your normal access to the computer. They are not in a sandbox.
+- ToolDock hides common passwords and keys in logs, but cannot recognize every secret.
+- Token savings are estimates compared with reading each document or log in full. An AI that uses quiet options may save much of this by itself.
 - ToolDock limits its own tools only. An AI app that can already open files or run commands can still do that without ToolDock.
 
 ## Develop

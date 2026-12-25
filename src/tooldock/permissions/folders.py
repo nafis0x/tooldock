@@ -77,6 +77,14 @@ class FolderPermissions:
 
     def revoke(self, connection_id: str, folder: str | Path) -> bool:
         """Remove access. Works even when the folder no longer exists."""
+        folder_id = self.find_allowed(connection_id, folder)
+        if folder_id is None:
+            return False
+        self.database.remove_grant(connection_id, folder_id)
+        return True
+
+    def find_allowed(self, connection_id: str, folder: str | Path) -> str | None:
+        """Return the ID of an allowed folder from its path, even when it no longer exists."""
         wanted = {os.path.normcase(str(folder)), os.path.normcase(os.path.abspath(folder))}
         try:
             wanted.add(os.path.normcase(real_path(folder)))
@@ -84,9 +92,8 @@ class FolderPermissions:
             pass
         for grant in self.database.grants(connection_id):
             if grant["id"] == str(folder) or os.path.normcase(grant["path"]) in wanted:
-                self.database.remove_grant(connection_id, grant["id"])
-                return True
-        return False
+                return grant["id"]
+        return None
 
     def folders(self, connection_id: str) -> list[Folder]:
         return [Folder(row["id"], Path(row["path"])) for row in self.database.grants(connection_id)]
@@ -153,12 +160,13 @@ def _read_inside(root: Path, parts: list[str]) -> bytes:
         raise access_denied() from error
     except (OSError, ValueError) as error:
         raise access_denied() from error
+    if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+        os.close(descriptor)  # Linux and macOS also open folders.
+        raise access_denied()
     with os.fdopen(descriptor, "rb") as file:
         # Check the file that was really opened, so a link swapped in later cannot matter.
         real = _real_path(file.fileno(), target)
         if not real.is_relative_to(root) or is_blocked(real):
-            raise access_denied()
-        if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
             raise access_denied()
         return _read_stable(file)
 

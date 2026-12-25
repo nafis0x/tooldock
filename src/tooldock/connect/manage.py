@@ -7,9 +7,11 @@ from tooldock.connect.app import connection_in
 from tooldock.connect.apps import APPS, COMMAND_LINE
 from tooldock.connect.settings_file import ManualStepNeeded
 from tooldock.errors import INVALID_INPUT, ToolDockError
+from tooldock.permissions.commands import CommandPermissions
 from tooldock.permissions.folders import Folder, FolderPermissions
 from tooldock.storage.cache import DocumentCache
 from tooldock.storage.database import Database
+from tooldock.storage.runs import RunStore
 
 
 class Manager:
@@ -18,6 +20,7 @@ class Manager:
     def __init__(self, database: Database | None = None):
         self.database = database or Database()
         self.permissions = FolderPermissions(self.database)
+        self.commands = CommandPermissions(self.database)
 
     def connection_for(self, app_name: str) -> str | None:
         for connection in self.database.connections():
@@ -91,6 +94,25 @@ class Manager:
         self._delete_unused_indexes()
         return lost
 
+    def allow_commands(self, folder: str | Path, app_name: str | None = None) -> list[str]:
+        """Let apps that can read a folder ask to run commands there."""
+        return self._change_commands(folder, app_name, self.commands.turn_on)
+
+    def stop_commands(self, folder: str | Path, app_name: str | None = None) -> list[str]:
+        """Stop commands in a folder, and delete its approvals and logs."""
+        changed = self._change_commands(folder, app_name, self.commands.turn_off)
+        RunStore(self.database).delete()
+        return changed
+
+    def _change_commands(self, folder: str | Path, app_name: str | None, change) -> list[str]:
+        changed = []
+        for row in self.database.connections():
+            found = self.permissions.find_allowed(row["id"], folder)
+            if app_name in (None, row["app"]) and found and change(row["id"], found) is not False:
+                changed.append(row["app"])
+        return changed
+
     def _delete_unused_indexes(self) -> None:
         self.database.delete_unused_folders()
+        RunStore(self.database).delete()
         DocumentCache().keep_only(self.database.folder_ids())

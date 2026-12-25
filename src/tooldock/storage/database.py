@@ -9,8 +9,9 @@ from pathlib import Path
 from tooldock.errors import SETTINGS_BUSY, SETTINGS_DAMAGED, ToolDockError
 from tooldock.system.paths import data_folder
 
-SCHEMA_VERSION = 1
-SCHEMA = """
+# Each entry upgrades the settings by one version. Add new entries, never change old ones.
+UPGRADES = (
+    """
 CREATE TABLE connections (
     id TEXT PRIMARY KEY,
     app TEXT NOT NULL,
@@ -40,7 +41,40 @@ CREATE TABLE usage (
     full_tokens INTEGER NOT NULL,
     PRIMARY KEY (local_date, app, tool)
 );
-"""
+""",
+    """
+CREATE TABLE command_folders (
+    connection_id TEXT NOT NULL,
+    folder_id TEXT NOT NULL,
+    PRIMARY KEY (connection_id, folder_id),
+    FOREIGN KEY (connection_id, folder_id) REFERENCES grants(connection_id, folder_id)
+        ON DELETE CASCADE
+);
+CREATE TABLE approvals (
+    id INTEGER PRIMARY KEY,
+    connection_id TEXT NOT NULL,
+    folder_id TEXT NOT NULL,
+    request TEXT NOT NULL,
+    answer TEXT NOT NULL,
+    updated REAL NOT NULL,
+    UNIQUE (connection_id, folder_id, request),
+    FOREIGN KEY (connection_id, folder_id) REFERENCES command_folders(connection_id, folder_id)
+        ON DELETE CASCADE
+);
+CREATE TABLE runs (
+    id TEXT PRIMARY KEY,
+    connection_id TEXT NOT NULL,
+    folder_id TEXT NOT NULL,
+    command TEXT NOT NULL,
+    status TEXT NOT NULL,
+    started REAL NOT NULL,
+    updated REAL NOT NULL,
+    stop_requested INTEGER NOT NULL DEFAULT 0,
+    result TEXT NOT NULL DEFAULT '{}'
+);
+""",
+)
+SCHEMA_VERSION = len(UPGRADES)
 
 
 def now() -> str:
@@ -54,14 +88,14 @@ class Database:
         self.path = path or data_folder() / "settings.db"
 
     @contextmanager
-    def _open(self) -> Iterator[sqlite3.Connection]:
+    def open(self) -> Iterator[sqlite3.Connection]:
         connection = None
         try:
             connection = sqlite3.connect(self.path, timeout=5, isolation_level=None)
             connection.row_factory = sqlite3.Row
             connection.execute("PRAGMA foreign_keys = ON")
             if connection.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
-                self._create(connection)
+                self._upgrade(connection)
             connection.execute("BEGIN")
             yield connection
             connection.execute("COMMIT")
@@ -78,7 +112,7 @@ class Database:
             if connection is not None:
                 connection.close()
 
-    def _create(self, connection: sqlite3.Connection) -> None:
+    def _upgrade(self, connection: sqlite3.Connection) -> None:
         connection.execute("BEGIN IMMEDIATE")
         version = connection.execute("PRAGMA user_version").fetchone()[0]
         if version > SCHEMA_VERSION:
@@ -86,36 +120,36 @@ class Database:
                 SETTINGS_DAMAGED,
                 "These settings come from a newer ToolDock. Please update ToolDock.",
             )
-        if version == 0:
-            for statement in SCHEMA.split(";"):
+        for upgrade in UPGRADES[version:]:
+            for statement in upgrade.split(";"):
                 if statement.strip():
                     connection.execute(statement)
-            connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         connection.execute("COMMIT")
 
     # AI app connections
 
     def add_connection(self, connection_id: str, app: str) -> None:
-        with self._open() as db:
+        with self.open() as db:
             db.execute(
                 "INSERT INTO connections (id, app, created_at) VALUES (?, ?, ?)",
                 (connection_id, app, now()),
             )
 
     def connections(self) -> list[dict]:
-        with self._open() as db:
+        with self.open() as db:
             rows = db.execute("SELECT * FROM connections WHERE removed_at IS NULL ORDER BY app")
             return [dict(row) for row in rows]
 
     def connection(self, connection_id: str) -> dict | None:
-        with self._open() as db:
+        with self.open() as db:
             row = db.execute(
                 "SELECT * FROM connections WHERE id = ? AND removed_at IS NULL", (connection_id,)
             ).fetchone()
             return dict(row) if row else None
 
     def remove_connection(self, connection_id: str) -> None:
-        with self._open() as db:
+        with self.open() as db:
             db.execute("DELETE FROM grants WHERE connection_id = ?", (connection_id,))
             db.execute("UPDATE connections SET removed_at = ? WHERE id = ?", (now(), connection_id))
 
@@ -123,7 +157,7 @@ class Database:
 
     def add_grant(self, connection_id: str, folder_id: str, path: str) -> str:
         """Allow a folder and return its ID. A folder keeps its first ID."""
-        with self._open() as db:
+        with self.open() as db:
             db.execute("INSERT OR IGNORE INTO folders (id, path) VALUES (?, ?)", (folder_id, path))
             saved = db.execute("SELECT id FROM folders WHERE path = ?", (path,)).fetchone()["id"]
             db.execute(
@@ -132,14 +166,14 @@ class Database:
             return saved
 
     def remove_grant(self, connection_id: str, folder_id: str) -> None:
-        with self._open() as db:
+        with self.open() as db:
             db.execute(
                 "DELETE FROM grants WHERE connection_id = ? AND folder_id = ?",
                 (connection_id, folder_id),
             )
 
     def grants(self, connection_id: str) -> list[dict]:
-        with self._open() as db:
+        with self.open() as db:
             rows = db.execute(
                 "SELECT folders.id, folders.path FROM grants "
                 "JOIN folders ON folders.id = grants.folder_id "
@@ -151,28 +185,28 @@ class Database:
             return [dict(row) for row in rows]
 
     def delete_unused_folders(self) -> None:
-        with self._open() as db:
+        with self.open() as db:
             db.execute("DELETE FROM folders WHERE id NOT IN (SELECT folder_id FROM grants)")
 
     def folder_ids(self) -> set[str]:
-        with self._open() as db:
+        with self.open() as db:
             return {row["id"] for row in db.execute("SELECT id FROM folders")}
 
     # Settings
 
     def setting(self, name: str) -> str | None:
-        with self._open() as db:
+        with self.open() as db:
             row = db.execute("SELECT value FROM settings WHERE name = ?", (name,)).fetchone()
             return row["value"] if row else None
 
     def save_setting(self, name: str, value: str) -> None:
-        with self._open() as db:
+        with self.open() as db:
             db.execute("INSERT OR REPLACE INTO settings VALUES (?, ?)", (name, value))
 
     # Usage counts
 
     def add_usage(self, date: str, app: str, tool: str, calls: int, sent: int, full: int) -> None:
-        with self._open() as db:
+        with self.open() as db:
             db.execute(
                 "INSERT INTO usage VALUES (?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT (local_date, app, tool) DO UPDATE SET calls = calls + excluded.calls, "
@@ -183,7 +217,7 @@ class Database:
 
     def usage(self, date_prefix: str) -> list[dict]:
         """Return totals for each day and app. A prefix such as 2026-12 selects a month."""
-        with self._open() as db:
+        with self.open() as db:
             rows = db.execute(
                 "SELECT local_date, app, SUM(calls) AS calls, SUM(sent_tokens) AS sent_tokens, "
                 "SUM(full_tokens) AS full_tokens FROM usage WHERE substr(local_date, 1, ?) = ? "
@@ -193,5 +227,5 @@ class Database:
             return [dict(row) for row in rows]
 
     def clear_usage(self) -> None:
-        with self._open() as db:
+        with self.open() as db:
             db.execute("DELETE FROM usage")

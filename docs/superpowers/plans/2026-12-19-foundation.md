@@ -202,7 +202,10 @@ ToolDock/
   src/tooldock/
     cli.py              commands the user types
     mcp_server.py       where AI apps connect
-    tools.py            the list of tools, shared by both files above
+    tools.py            runs tools, shared by both files above
+    tool_base.py        what every tool has: name, instructions and inputs
+    document_tools.py   the document tools
+    terminal_tools.py   the command and test tools
     errors.py           all error codes and messages
     tokens.py           estimates token counts
     permissions/
@@ -224,19 +227,24 @@ ToolDock/
       search.py         finds text and returns excerpts
       reader.py         builds the answers for the AI
     terminal/           added in task 5
-      runner.py         starts and stops commands
-      reports.py        turns test output into short results
-      logs.py           saves logs and hides secrets
+      programs.py       finds the program to start
+      runner.py         starts, watches and stops commands
+      reports.py        turns test reports into short results
+      logs.py           saves logs and reads parts of them
+      redact.py         hides passwords and keys
+      review.py         asks the user about new commands
     usage/
       record.py         counts what was sent and saved
       report.py         daily, monthly and yearly totals
     storage/
       database.py       settings and permissions
       cache.py          saved document indexes
+      runs.py           commands that were run
     system/
       processes.py      memory limits and stopping helpers
       paths.py          where files are kept
       log.py            local error log without document text
+      person.py         tells a person from a program
   desktop/              the desktop app window (task 6)
   tests/                same folder names as src/tooldock
   docs/                 plans and specifications
@@ -413,17 +421,31 @@ Files: `documents/`, `storage/cache.py` and `system/processes.py`.
 Files: `terminal/` and `permissions/commands.py`.
 
 **How it works**
-1. The AI requests a command. A new one returns APPROVAL_REQUIRED and does not start.
-2. The user runs `tooldock approve`, sees the exact command and folder, then chooses once, always or deny.
-3. The AI repeats the request and the command starts.
-4. Short commands return a result. After 45 seconds the call returns a run ID and the command continues.
-5. The AI checks the run ID and requests more of the log only when needed.
+1. The user turns commands on for a folder with `tooldock allow-commands FOLDER`.
+2. The AI requests a command. A new one returns APPROVAL_REQUIRED and does not start.
+3. The user runs `tooldock approve`, or keeps `tooldock approve --watch` open, sees the exact command and folder, then chooses once, always or deny.
+4. The AI repeats the request and the command starts.
+5. Short commands return a result. After 45 seconds the call returns a run ID and the command continues.
+6. The AI checks the run ID and requests more of the log only when needed.
 
 **Steps**
-- [ ] Implement approvals, then process control, then log storage with redaction.
-- [ ] Add pytest results from its structured report, not from screen text. Then add one JavaScript runner.
-- [ ] Add the terminal tools to MCP and CLI.
-- [ ] In the test stage, run the test runner trials in the validation plan.
+- [x] Implement approvals, then process control, then log storage with redaction.
+- [x] Add pytest results from its structured report, not from screen text. Vitest and Jest share a report format, so both work.
+- [x] Add the terminal tools to MCP and CLI.
+- [ ] Run the test runner trials with a real AI, following the validation plan.
+
+**First measurement:** 2,000 pytest tests with three failures, estimated tokens, one run on Windows on 25 December 2026. No AI was involved.
+
+| Way of running | Tokens | Names every failure |
+|---|---|---|
+| `pytest -v` | 42,575 | Yes |
+| `pytest` | 1,045 | Yes |
+| `pytest -q --tb=line` | 812 | Yes |
+| `pytest` with only the last 30 lines | 274 | Yes, in this case |
+| ToolDock | 133, plus 98 for one full error | Yes |
+
+ToolDock's six command tools add about 830 tokens of instructions once per session. Against careful flags the savings are therefore small for a single run. The clearer benefits are exact results, saved logs, background runs and long noisy builds.
+
 
 | Edge case | Expected |
 |---|---|
@@ -448,7 +470,7 @@ Files: `terminal/` and `permissions/commands.py`.
 | Two runs in one project | Separate IDs and logs |
 | Log text asks for another command | Treated as text. Approval still required |
 
-Known limits: redaction catches known patterns, not every secret. Commands have the user's normal system access. An agent with its own terminal can run commands without ToolDock.
+Known limits: on Linux and macOS, a command can keep running if ToolDock itself is killed. Command output can contain full paths. JavaScript tests are chosen by file, not by single test. Redaction catches known patterns, not every secret. Commands have the user's normal system access. An agent with its own terminal can run commands without ToolDock.
 
 **Done when** Claude Code completes the desktop outcome above and the result is compared with its normal terminal use.
 

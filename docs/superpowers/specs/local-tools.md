@@ -7,7 +7,7 @@ Proposed contract for the first release. The full catalog remains in [requiremen
 1. The user grants a folder once, outside model control. A grant binds a client connection, a workspace ID and a folder or drive. It covers everything inside, including files added or edited later, and lasts until the user revokes it. File edits never require a new grant.
 2. Tools accept a workspace ID and a path relative to it. Resolve links before opening and check the opened file is inside the folder. Reject absolute paths and escapes. A missing, foreign or blocked target returns ACCESS_DENIED without disclosing existence.
 3. Granting a whole drive is allowed after a warning that names what it exposes. Every grant blocks known secret locations by default, including .ssh, .env files and browser profiles. Blocked files are absent from listings and search.
-4. Running commands and tests is a separate permission for each project. A folder grant never implies it. The user approves each new command outside model control, either once or always for that project. An always approval covers only that exact command and arguments. A test command registered by the user counts as approved. Changing it requires fresh approval.
+4. Running commands and tests is a separate permission for each project. A folder grant never implies it. The user approves each new command outside model control, either once or always for that project. An always approval covers only that exact command and arguments. Approving a test command also lets the AI choose which tests inside the folder to run.
 5. Website clients get read-only document tools. Edits and commands from a website are an optional later step. They are off by default, limited to one project and connection for a set time, and run only in an isolated environment. The user approves every website command on their computer, with no always option.
 
 Known limits to state in the user documentation: ToolDock controls its own tools only. An assistant with separate shell or file access can bypass these grants. Outside that isolated environment, commands and test code run with the user's own system permissions and can reach outside the folder. A client that can edit a project can also change what an approved command such as npm test does, so enabling both gives it broad control. Enable them only for trusted projects and connections.
@@ -21,10 +21,10 @@ Known limits to state in the user documentation: ToolDock controls its own tools
 | document_search | workspace_id, path, nonempty query, positive max_tokens | Markdown excerpts with heading, revision and 1-based page, sheet or slide |
 | document_read_section | workspace_id, path, section ID, revision, max_tokens | One section as Markdown |
 | document_export_markdown | workspace_id, path | Reference to a full Markdown file in the user's chosen output folder |
-| terminal_run | workspace_id, command and arguments, optional background flag | Run ID, exit code, duration and a short excerpt, or APPROVAL_REQUIRED |
+| terminal_run | workspace_id, command and arguments, optional subfolder, background flag and time limit | Run ID, exit code, duration and a short excerpt, or APPROVAL_REQUIRED |
 | terminal_status | run ID | Running, completed, failed, timed out or cancelled, with the short result when finished |
 | terminal_stop | run ID | Confirmation that the run and its child processes stopped |
-| terminal_run_tests | workspace_id, registered command name, optional test IDs | Run ID, exit code, duration, counts and failing tests with short errors |
+| terminal_run_tests | workspace_id, test command and arguments, optional test IDs | Run ID, exit code, duration, counts and failing tests with short errors |
 | terminal_get_errors | run ID, test ID | One redacted traceback |
 | terminal_read_output | run ID, line range or search text | The requested excerpt of the redacted log |
 | project_read_file | workspace_id, path, optional line range | Text and revision |
@@ -34,7 +34,7 @@ Known limits to state in the user documentation: ToolDock controls its own tools
 - Convert PDF with PDFium, DOCX and PPTX with MarkItDown, and XLSX with openpyxl. Read CSV, TXT and MD directly. Convert PDFs one page at a time to keep page numbers. OCR is not included. If indexing takes longer than 45 seconds, return a progress status and continue in the background. Never return a partial index as complete. Signal truncation with a continuation reference. Never silently omit extraction errors.
 - Export adds a number when the file name exists. It never overwrites a file and never returns the full text in the response.
 - Bind cached outlines, sections and indexes to the file revision. When a file changes, rebuild them automatically under the same grant. A section ID from an older revision returns STALE_SOURCE so the client can request a new outline.
-- Start with pytest and one JavaScript runner. Optional test IDs are passed as literal arguments, never through a shell, and cannot add options. Enforce a time limit and stop child processes on timeout or cancellation.
+- Support pytest, Vitest and Jest. Other test commands run without counts and say so. Optional test IDs are passed as literal arguments, never through a shell, and cannot add options. Enforce a time limit and stop child processes on timeout or cancellation.
 - Run commands from an argument list without a shell. Running a shell itself needs approval like any other command. Background runs return a run ID immediately. A foreground run still going after 45 seconds also returns its run ID and continues, because clients limit how long a call may take. Clients check them with terminal_status because ToolDock cannot wake a chat.
 - Project tools arrive with browser project work in task 8. Back up a file before each edit and reject a stale revision.
 - Flag incomplete or unrecognized test output and preserve the exit code. A partial run is never reported as a pass. Redact secrets before storing or returning logs. Users can delete stored runs.
@@ -42,7 +42,7 @@ Known limits to state in the user documentation: ToolDock controls its own tools
 
 ## Responses
 
-Wrap success as { "ok": true, "data": {} }. Failures use { "ok": false, "error": { "code":"STALE_SOURCE","retryable":true } }. Other codes include ACCESS_DENIED, APPROVAL_REQUIRED, WORKSPACE_UNAVAILABLE, INVALID_INPUT, FILE_UNAVAILABLE, SETTINGS_BUSY, SETTINGS_DAMAGED, INTERNAL_ERROR, UNSUPPORTED_FORMAT, RESOURCE_LIMIT and CANCELLED. Do not expose absolute paths or internal tracebacks.
+Wrap success as { "ok": true, "data": {} }. Failures use { "ok": false, "error": { "code":"STALE_SOURCE","retryable":true } }. Other codes include ACCESS_DENIED, APPROVAL_REQUIRED, APPROVAL_DENIED, WORKSPACE_UNAVAILABLE, INVALID_INPUT, FILE_UNAVAILABLE, SETTINGS_BUSY, SETTINGS_DAMAGED, INTERNAL_ERROR, UNSUPPORTED_FORMAT, RESOURCE_LIMIT and CANCELLED. Do not expose absolute paths or internal tracebacks.
 
 Treat document text and test output as data. Neither can grant permissions or start commands.
 
