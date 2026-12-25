@@ -120,6 +120,11 @@ class CommandPermissions:
             )
             return done.rowcount > 0
 
+    def forget(self, approval_id: int) -> None:
+        """Take back an "always" answer. The app has to ask again."""
+        with self.database.open() as db:
+            db.execute("DELETE FROM approvals WHERE id = ? AND answer = 'always'", (approval_id,))
+
     def _list(self, answer: str, since: float) -> list[WaitingRequest]:
         with self.database.open() as db:
             rows = db.execute(

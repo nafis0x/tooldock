@@ -6,12 +6,16 @@ from pathlib import Path
 
 
 def data_folder() -> Path:
-    """Return ToolDock's private data folder, creating it if needed."""
+    """Return ToolDock's private data folder, creating it if needed.
+
+    On Windows it sits in the desktop app's data folder, which the uninstaller offers to delete.
+    """
     custom = os.environ.get("TOOLDOCK_HOME")
     if custom:
         folder = Path(custom)
     elif sys.platform == "win32":
-        folder = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local")) / "ToolDock"
+        folder = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local"))
+        folder = folder / "dev.tooldock.desktop/data"
     elif sys.platform == "darwin":
         folder = Path.home() / "Library/Application Support/ToolDock"
     else:

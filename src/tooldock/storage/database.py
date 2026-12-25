@@ -226,6 +226,12 @@ class Database:
             )
             return [dict(row) for row in rows]
 
+    def last_used(self) -> dict[str, str]:
+        """Return the last day each app used ToolDock."""
+        with self.open() as db:
+            rows = db.execute("SELECT app, MAX(local_date) AS day FROM usage GROUP BY app")
+            return {row["app"]: row["day"] for row in rows}
+
     def clear_usage(self) -> None:
         with self.open() as db:
             db.execute("DELETE FROM usage")

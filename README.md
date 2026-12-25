@@ -4,7 +4,7 @@
 
 ToolDock runs on your computer and connects to AI apps such as Claude Code. You choose a folder. Your AI can then find answers in your documents, with page numbers, and run the commands you approve.
 
-> **Early development.** Version 0.2 works on Windows and is still being tested. Mac and Linux have known test failures. It is not on PyPI yet.
+> **Early development.** Version 0.3 is tested mainly on Windows. The core tests also pass on Mac and Linux. There is no download yet, so build it from this repository. It is not on PyPI yet.
 
 ## What it does
 
@@ -16,6 +16,7 @@ ToolDock runs on your computer and connects to AI apps such as Claude Code. You 
 - Counts pytest, Vitest and Jest results exactly, and never calls an unfinished run passed
 - Only opens folders you allow, never changes your documents and blocks common secret files
 - Shows estimated token savings by day, month and year
+- Has a desktop app for setup, approvals, activity and savings, so no terminal is needed
 
 Your files are converted on your computer. The parts and results your AI asks for are sent to that AI.
 
@@ -37,6 +38,21 @@ Setup finds your AI apps, connects them and asks for a folder. Then restart your
 | Claude Code | Accepts the connection. Real use is still being tested |
 | Gemini CLI, VS Code, Codex, Claude Desktop | Settings are written and tested. Not tried in the real apps yet |
 | Claude, ChatGPT and Gemini in the browser | Planned |
+
+## Desktop app
+
+The app does everything below without a terminal. To build the Windows installer you need uv, Node 24 and stable Rust with the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/):
+
+~~~powershell
+uv sync --group desktop
+cd desktop
+npm ci
+npm run installer
+~~~
+
+The installer appears in `desktop/src-tauri/target/release/bundle/nsis`. It includes everything, so the computer that installs it does not need Python, Node or Rust. It is not signed yet, so Windows shows a warning.
+
+Closing the window keeps ToolDock in the tray, so it can ask you about new commands. Right-click the tray icon to quit.
 
 ## Run commands and tests
 
@@ -83,7 +99,7 @@ uv run --locked ruff check .
 
 The code is in `src/tooldock`, with folders named after what they do. The [plan](docs/superpowers/plans/2026-12-19-foundation.md) explains the structure, rules and next versions. See also the [tool details](docs/superpowers/specs/local-tools.md) and [requirements](docs/project-requirements.md).
 
-The desktop app in `desktop` is an empty window for now. It needs Node 24, stable Rust and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/). From that folder, run `npm ci` and then `npm run tauri dev`. The [desktop guide](docs/desktop-guide.html) explains how it will work.
+To work on the desktop app, run `npm ci` and then `npm run tauri dev` in `desktop`. It uses the Python in `.venv`. For the screens alone, `npm run dev` opens them in a browser with example data. The [desktop guide](docs/desktop-guide.html) explains how desktop apps work.
 
 ## License
 

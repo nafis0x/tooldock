@@ -25,6 +25,12 @@ EXPORT_FOLDER_SETTING = "export_folder"
 TOOLS = {tool.name: tool for tool in (*DOCUMENT_TOOLS, *TERMINAL_TOOLS)}
 
 
+def export_folder(database: Database) -> Path:
+    """Return the folder the user chose for exports, or the usual one."""
+    saved = database.setting(EXPORT_FOLDER_SETTING)
+    return Path(saved) if saved else Path.home() / "ToolDock Exports"
+
+
 class ToolBox:
     """Runs tools for one connected AI app."""
 
@@ -94,8 +100,7 @@ class ToolBox:
             self._recorder.record("tool_instructions", estimate_tokens(text))
 
     def export_folder(self) -> Path:
-        saved = self.database.setting(EXPORT_FOLDER_SETTING)
-        return Path(saved) if saved else Path.home() / "ToolDock Exports"
+        return export_folder(self.database)
 
     def _start_recording(self, app: str) -> None:
         if self._record and self._recorder is None:

@@ -6,16 +6,14 @@ import sys
 from pathlib import Path
 
 from tooldock.connect.settings_file import get_entry, set_entry
+from tooldock.system.program import own_command
 
 ENTRY_NAME = "tooldock"
 
 
 def start_command(connection_id: str) -> list[str]:
-    """The command an AI app runs to start ToolDock. Full paths work without the user's PATH.
-
-    -P stops Python from loading files out of whatever project the AI app has open.
-    """
-    return [sys.executable, "-P", "-m", "tooldock", "serve", "--connection", connection_id]
+    """The command an AI app runs to start ToolDock. Full paths work without the user's PATH."""
+    return own_command("serve", "--connection", connection_id)
 
 
 class App:

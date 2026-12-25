@@ -4,7 +4,6 @@ import json
 import os
 import queue
 import secrets
-import sys
 import threading
 import time
 from dataclasses import dataclass
@@ -15,6 +14,7 @@ from tooldock.errors import INTERNAL_ERROR, RESOURCE_LIMIT, UNSUPPORTED_FORMAT, 
 from tooldock.storage.cache import DocumentCache
 from tooldock.system.log import log_error
 from tooldock.system.processes import LimitedProcess
+from tooldock.system.program import own_command
 
 WAIT_SECONDS = 45  # AI apps give up on slow calls, so answer before they do.
 MAX_CONVERT_SECONDS = 900
@@ -101,7 +101,7 @@ class DocumentIndex:
 
     def _run_worker(self, document_id: int, data: bytes, ending: str) -> tuple[list[Part], list]:
         environment = {"PYTHONUTF8": "1", "OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"}
-        command = [sys.executable, "-P", "-m", "tooldock.documents.worker", ending]
+        command = own_command("convert-worker", ending)
         worker = LimitedProcess(command, memory_mb=MAX_MEMORY_MB, environment=environment)
         messages: queue.Queue = queue.Queue(maxsize=100)
         stopped = threading.Event()

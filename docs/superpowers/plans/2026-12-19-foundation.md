@@ -206,6 +206,7 @@ ToolDock/
     tool_base.py        what every tool has: name, instructions and inputs
     document_tools.py   the document tools
     terminal_tools.py   the command and test tools
+    desktop.py          answers the desktop app window
     errors.py           all error codes and messages
     tokens.py           estimates token counts
     permissions/
@@ -245,7 +246,11 @@ ToolDock/
       paths.py          where files are kept
       log.py            local error log without document text
       person.py         tells a person from a program
-  desktop/              the desktop app window (task 6)
+      program.py        how ToolDock starts another copy of itself
+  desktop/              the desktop app (task 6)
+    src/                the window: one file for each screen
+    src-tauri/          the app shell: tray, notifications and installer
+    engine/             packs Python and ToolDock for people without Python
   tests/                same folder names as src/tooldock
   docs/                 plans and specifications
   benchmarks/           token and speed comparisons
@@ -268,7 +273,7 @@ ToolDock/
 - [x] Put the project under version control.
 - [x] Confirm the README setup steps work in a new environment. Tested on Windows in a folder with spaces and Bangla letters.
 - [x] Rename the empty core, engines and adapters folders to the structure above, and update the README.
-- [ ] Run tests and lint automatically on Windows, macOS and Linux for every push. The workflow is written but has not run yet.
+- [x] Run tests and lint automatically on Windows, macOS and Linux for every push.
 
 **Done when** a new contributor can follow the README and all checks pass on three systems.
 
@@ -482,12 +487,13 @@ Known limits: on Linux and macOS, a command can keep running if ToolDock itself 
 2. **Connections:** each app, its status, last use, folders and a disconnect button.
 3. **Folders:** add by browsing or dragging, and remove.
 4. **Approvals:** exact command, project and app, with once, always and deny. Deny is the default.
-5. **Runs:** live status, full log, stop and delete.
-6. **Usage:** charts by day, month and year, with savings and a breakdown by AI app. Estimates are clearly labeled.
+5. **Activity:** live status, full log, stop and delete.
+6. **Savings:** charts by day, month and year, with savings and a breakdown by AI app. Estimates are clearly labeled.
 
 **Steps**
-- [ ] Connect the window to the same Python services through one bundled worker, with request IDs and cleanup.
-- [ ] Build the screens. Check keyboard use, screen reader labels and contrast.
+- [x] Connect the window to the same Python services through one bundled worker, with request IDs and cleanup.
+- [x] Build the screens with labels, keyboard focus and tested chart colors.
+- [ ] Try the whole app with a keyboard only and with a screen reader.
 - [ ] Build installers and test them on clean computers without Python, Node or Rust.
 - [ ] Decide on code signing, because unsigned installers show security warnings.
 
@@ -495,12 +501,12 @@ Known limits: on Linux and macOS, a command can keep running if ToolDock itself 
 |---|---|
 | Worker crashes | Pending actions fail clearly. Restart once, then show help |
 | App opened twice | Existing window comes forward |
-| App closed while a command runs | Ask whether to stop it or keep running in the tray |
+| App closed while a command runs | The window hides in the tray. Commands belong to the AI app, so they continue |
 | Approval arrives while the window is hidden | Notification. Nothing starts without an answer |
 | Several approvals at once | Shown separately. No accidental double approval |
 | Permissions changed through the CLI | Window updates |
 | Folder deleted or renamed | Shown as unavailable with a fix |
-| Update or uninstall | Settings survive updates. Uninstall offers to remove client entries and data |
+| Update or uninstall | Settings survive updates. Uninstall removes ToolDock from the AI apps and offers to delete its data |
 | WebView2 missing | Installer handles it |
 
 **Done when** a non-developer connects an app and gets a cited PDF answer without help.

@@ -1,0 +1,336 @@
+"""Answers the desktop window. It reads one JSON request per line and writes one answer per line."""
+
+import json
+import os
+import sqlite3
+import sys
+import threading
+import time
+from collections.abc import Callable
+from datetime import datetime
+from pathlib import Path
+
+from pydantic import ConfigDict, TypeAdapter, ValidationError, validate_call
+
+from tooldock.connect.apps import APPS, COMMAND_LINE, TITLES
+from tooldock.connect.doctor import check_setup, entry_problem
+from tooldock.connect.manage import Manager
+from tooldock.connect.settings_file import ManualStepNeeded
+from tooldock.connect.setup import is_broad
+from tooldock.errors import INTERNAL_ERROR, INVALID_INPUT, ToolDockError
+from tooldock.storage.runs import RunStore
+from tooldock.system.log import log_error
+from tooldock.terminal.logs import read_lines
+from tooldock.terminal.review import command_text
+from tooldock.terminal.runner import read_failures
+from tooldock.tools import EXPORT_FOLDER_SETTING, export_folder
+from tooldock.usage.record import RECORDING_SETTING
+from tooldock.usage.report import usage_report
+
+CHECK_SECONDS = 0.5
+LOG_LINES = 500
+STRICT = ConfigDict(strict=True)
+
+
+class DesktopActions:
+    """Everything the window can ask for. Only the methods in `allowed` can be called."""
+
+    def __init__(self, manager: Manager):
+        self.manager = manager
+        self.runs = RunStore(manager.database)
+        self.allowed: dict[str, Callable] = {
+            action.__name__: validate_call(config=STRICT)(action)
+            for action in (
+                self.state, self.connect, self.disconnect, self.allow, self.revoke, self.set_access,
+                self.answer, self.forget, self.recent_runs, self.run_log, self.stop_run,
+                self.delete_run, self.clear_runs, self.usage, self.set_recording, self.clear_usage,
+                self.set_export_folder, self.check,
+            )
+        }  # fmt: skip
+
+    # The whole picture
+
+    def state(self) -> dict:
+        """Return what every screen needs, apart from logs and charts."""
+        connections = {row["app"]: row for row in self.manager.database.connections()}
+        last_used = self.manager.database.last_used()
+        apps = []
+        for name, app in APPS.items():
+            row = connections.get(name)
+            apps.append(
+                {
+                    "name": name,
+                    "title": app.title,
+                    "installed": app.is_installed(),
+                    "connected": row is not None,
+                    "problem": entry_problem(row) if row else None,
+                    "last_used": last_used.get(name),
+                    "next_step": app.after_connecting,
+                }
+            )
+        return {
+            "apps": apps,
+            "folders": self._folders(connections),
+            "waiting": waiting_commands(self.manager),
+            "always": [_question(item) for item in self.manager.commands.always()],
+            "export_folder": str(export_folder(self.manager.database)),
+            "recording": self.manager.database.setting(RECORDING_SETTING) != "off",
+        }
+
+    def _folders(self, connections: dict[str, dict]) -> list[dict]:
+        folders: dict[str, dict] = {}
+        for name, row in connections.items():
+            if name == COMMAND_LINE:
+                continue
+            for folder in self.manager.permissions.folders(row["id"]):
+                shown = folders.setdefault(
+                    folder.id,
+                    {
+                        "path": str(folder.path),
+                        "name": folder.name,
+                        "reachable": folder.path.is_dir(),
+                        "readers": [],
+                        "runners": [],
+                    },
+                )
+                shown["readers"].append(name)
+                if self.manager.commands.is_on(row["id"], folder.id):
+                    shown["runners"].append(name)
+        return sorted(folders.values(), key=lambda folder: folder["path"].casefold())
+
+    # AI apps
+
+    def connect(self, app: str, replace: bool = False) -> dict:
+        """Connect an app, or explain what the user has to do by hand."""
+        chosen = _app(app)
+        try:
+            if self.manager.is_foreign(app) and not replace:
+                return {"status": "other_entry", "title": chosen.title}
+            self.manager.connect(app)
+        except ManualStepNeeded as problem:
+            steps = chosen.manual_text(self.manager.prepare_connection(app))
+            return {"status": "manual", "reason": str(problem), "steps": steps}
+        return {"status": "connected", "next_step": chosen.after_connecting}
+
+    def disconnect(self, app: str) -> dict:
+        _app(app)
+        return {"note": self.manager.disconnect(app)}
+
+    # Folders
+
+    def allow(self, folder: str, apps: list[str], broad_is_fine: bool = False) -> dict:
+        """Let apps read a folder. A whole drive needs a second, explicit yes."""
+        if not apps:
+            raise ToolDockError(INVALID_INPUT, "Connect an AI app first.")
+        if is_broad(Path(folder)) and not broad_is_fine:
+            return {"status": "broad"}
+        for app in apps:
+            allowed, _ = self.manager.allow(folder, app)
+        return {"status": "allowed", "path": str(allowed.path)}
+
+    def revoke(self, folder: str) -> dict:
+        return {"apps": self.manager.revoke(folder)}
+
+    def set_access(self, folder: str, app: str, reading: bool, commands: bool) -> dict:
+        """Set both permissions of one app for one folder. Commands need reading."""
+        _app(app)
+        if reading:
+            self.manager.allow(folder, app)
+            if commands:
+                self.manager.allow_commands(folder, app)
+            else:
+                self.manager.stop_commands(folder, app)
+        else:
+            self.manager.revoke(folder, app)
+        return {}
+
+    # Commands
+
+    def answer(self, request_id: int, answer: str) -> dict:
+        if answer not in ("once", "always", "deny"):
+            raise ToolDockError(INVALID_INPUT, "Unknown answer.")
+        return {"saved": self.manager.commands.answer(request_id, answer)}
+
+    def forget(self, request_id: int) -> dict:
+        self.manager.commands.forget(request_id)
+        return {}
+
+    def recent_runs(self) -> dict:
+        titles = {
+            row["id"]: TITLES.get(row["app"], row["app"])
+            for row in self.manager.database.connections()
+        }
+        return {
+            "runs": [
+                {
+                    "id": run["id"],
+                    "command": run["command"],
+                    "app": titles.get(run["connection_id"], "Disconnected app"),
+                    "status": run["status"],
+                    "started": run["started"],
+                    "seconds": run["result"].get("seconds"),
+                    "exit_code": run["result"].get("exit_code"),
+                    "tests": run["result"].get("tests"),
+                }
+                for run in self.runs.recent(100)
+            ]
+        }
+
+    def run_log(self, run_id: str, first_line: int = 0) -> dict:
+        """Return part of a log. A negative first line counts from the end."""
+        run = self._run(run_id)
+        folder = self.runs.folder(run["id"])
+        lines = read_lines(folder)
+        first = max(len(lines) + first_line, 0) if first_line < 0 else first_line
+        return {
+            "status": run["status"],
+            "total_lines": len(lines),
+            "first_line": first,
+            "lines": lines[first : first + LOG_LINES],
+            "failures": read_failures(folder)[:50],
+        }
+
+    def stop_run(self, run_id: str) -> dict:
+        self.runs.request_stop(self._run(run_id)["id"])
+        return {}
+
+    def delete_run(self, run_id: str) -> dict:
+        return {"deleted": self.runs.delete(only=self._run(run_id)["id"])}
+
+    def clear_runs(self) -> dict:
+        return {"deleted": self.runs.delete(everything=True)}
+
+    def _run(self, run_id: str) -> dict:
+        run = self.runs.get(run_id)
+        if run is None:
+            raise ToolDockError(INVALID_INPUT, "This run was deleted.")
+        return run
+
+    # Usage and settings
+
+    def usage(self, period: str, when: str) -> dict:
+        """Return totals and one bar for each day of a month or month of a year."""
+        formats = {"day": "%Y-%m-%d", "month": "%Y-%m", "year": "%Y"}
+        try:
+            datetime.strptime(when, formats[period])
+        except (KeyError, ValueError) as error:
+            raise ToolDockError(INVALID_INPUT, "Unknown period.") from error
+        bars: dict[str, dict] = {}
+        length = {"day": 10, "month": 10, "year": 7}[period]
+        for row in self.manager.database.usage(when):
+            bar = bars.setdefault(row["local_date"][:length], {"sent": 0, "full": 0, "calls": 0})
+            bar["sent"] += row["sent_tokens"]
+            bar["full"] += row["full_tokens"]
+            bar["calls"] += row["calls"]
+        report = usage_report(self.manager.database, period, when)
+        apps = [
+            {"title": TITLES.get(name, name), **total} for name, total in report["apps"].items()
+        ]
+        return {**report, "apps": apps, "bars": bars}
+
+    def set_recording(self, on: bool) -> dict:
+        self.manager.database.save_setting(RECORDING_SETTING, "on" if on else "off")
+        return {}
+
+    def clear_usage(self) -> dict:
+        self.manager.database.clear_usage()
+        return {}
+
+    def set_export_folder(self, folder: str) -> dict:
+        if not Path(folder).is_dir():
+            raise ToolDockError(INVALID_INPUT, "That folder does not exist.")
+        self.manager.database.save_setting(EXPORT_FOLDER_SETTING, folder)
+        return {}
+
+    def check(self) -> dict:
+        return {"checks": [vars(check) for check in check_setup(self.manager)]}
+
+
+def waiting_commands(manager: Manager) -> list[dict]:
+    return [_question(item) for item in manager.commands.waiting()]
+
+
+def _question(item) -> dict:
+    """Describe a command so that nothing in it can hide."""
+    return {
+        "id": item.id,
+        "app": TITLES.get(item.app, item.app),
+        "command": command_text(item.request.command),
+        "folder": item.folder,
+        "subfolder": item.request.subfolder,
+        "program": item.request.program,
+        "chooses_tests": item.request.chooses_tests,
+    }
+
+
+def _app(name: str):
+    if name not in APPS:
+        raise ToolDockError(INVALID_INPUT, "Unknown app.")
+    return APPS[name]
+
+
+def answer_request(actions: DesktopActions, line: str) -> dict:
+    """Run one request. Every request gets exactly one answer with the same ID."""
+    request_id = None
+    try:
+        request = TypeAdapter(dict).validate_json(line)
+        request_id = request.get("id")
+        action = actions.allowed.get(request.get("action"))
+        if action is None:
+            raise ToolDockError(INVALID_INPUT, "Unknown action.")
+        return {"id": request_id, "ok": True, "data": action(**(request.get("arguments") or {}))}
+    except ToolDockError as error:
+        problem = error
+    except (ValidationError, TypeError):
+        problem = ToolDockError(INVALID_INPUT, "The window sent an unexpected request.")
+    except Exception as error:  # noqa: BLE001 - the window must always get an answer
+        log_error("desktop", error)
+        problem = ToolDockError(
+            INTERNAL_ERROR, "Something unexpected went wrong. Please try again."
+        )
+    return {"id": request_id, "ok": False, "error": problem.as_dict()}
+
+
+def run_desktop_worker() -> None:
+    """Serve the window until it closes the connection."""
+    output = os.fdopen(os.dup(sys.stdout.fileno()), "w", encoding="utf-8", newline="\n")
+    os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
+    lock = threading.Lock()
+
+    def send(message: dict) -> None:
+        with lock:
+            output.write(json.dumps(message, ensure_ascii=False) + "\n")
+            output.flush()
+
+    manager = Manager()
+    actions = DesktopActions(manager)
+    threading.Thread(target=_report_changes, args=(manager, send), daemon=True).start()
+    for raw in sys.stdin.buffer:
+        line = raw.decode("utf-8", "replace")
+        threading.Thread(
+            target=lambda text=line: send(answer_request(actions, text)), daemon=True
+        ).start()
+    os._exit(0)
+
+
+def _report_changes(manager: Manager, send: Callable[[dict], None]) -> None:
+    """Tell the window when anything changed, whoever changed it."""
+    seen = None
+    watcher = None
+    while True:
+        try:
+            if watcher is None:
+                waiting_commands(manager)  # Creates or upgrades the settings first.
+                watcher = sqlite3.connect(manager.database.path, timeout=1)
+            version = watcher.execute("PRAGMA data_version").fetchone()[0]
+            if version != seen:
+                send({"event": "changed", "waiting": waiting_commands(manager)})
+                seen = version
+        except (sqlite3.Error, ToolDockError):
+            if watcher is not None:
+                watcher.close()
+            watcher = None
+            time.sleep(2)
+        except OSError:
+            return  # The window has gone.
+        time.sleep(CHECK_SECONDS)

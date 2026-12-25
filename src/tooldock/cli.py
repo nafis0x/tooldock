@@ -12,6 +12,16 @@ from tooldock.system.person import person_is_typing
 
 def main(arguments: list[str] | None = None) -> int:
     """Run one command and return its exit code."""
+    arguments = sys.argv[1:] if arguments is None else arguments
+    if arguments[:1] == ["convert-worker"]:  # The helper that converts one document.
+        from tooldock.documents.worker import run_worker
+
+        run_worker(arguments[1])
+        return 0
+    if arguments == ["desktop-worker"]:  # Started by the desktop app.
+        from tooldock.desktop import run_desktop_worker
+
+        run_desktop_worker()
     options = _parser().parse_args(arguments)
     if options.command == "serve":
         from tooldock.mcp_server import serve
@@ -85,6 +95,7 @@ def _parser() -> argparse.ArgumentParser:
     call = add("call", _call, "Run one tool and print JSON")
     call.add_argument("tool")
     call.add_argument("arguments", nargs="?", default="{}", help="JSON, or - to read it from stdin")
+    add("disconnect-all", _disconnect_all, "Remove ToolDock from every AI app")
     commands.add_parser("serve", help="Used by AI apps").add_argument("--connection", required=True)
     return parser
 
@@ -117,6 +128,23 @@ def _disconnect(options) -> int:
     note = _manager().disconnect(options.app)
     print(note or f"{TITLES[options.app]} is disconnected.")
     return 1 if note else 0
+
+
+def _disconnect_all(options) -> int:
+    manager = _manager()
+    notes = [
+        manager.disconnect(row["app"])
+        for row in manager.database.connections()
+        if row["app"] in _apps()
+    ]
+    print("\n".join(note for note in notes if note) or "ToolDock was removed from your AI apps.")
+    return 1 if any(notes) else 0
+
+
+def _apps() -> dict:
+    from tooldock.connect.apps import APPS
+
+    return APPS
 
 
 def _allow(options) -> int:

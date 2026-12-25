@@ -1,0 +1,164 @@
+// Everything the window asks of ToolDock goes through this file.
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+
+export interface AiApp {
+  name: string;
+  title: string;
+  installed: boolean;
+  connected: boolean;
+  problem: string | null;
+  last_used: string | null;
+  next_step: string;
+}
+
+export interface Folder {
+  path: string;
+  name: string;
+  reachable: boolean;
+  readers: string[];
+  runners: string[];
+}
+
+export interface CommandRequest {
+  id: number;
+  app: string;
+  command: string;
+  folder: string;
+  subfolder: string;
+  program: string;
+  chooses_tests: boolean;
+}
+
+export interface AppState {
+  apps: AiApp[];
+  folders: Folder[];
+  waiting: CommandRequest[];
+  always: CommandRequest[];
+  export_folder: string;
+  recording: boolean;
+}
+
+export type RunStatus = "running" | "completed" | "failed" | "timed_out" | "cancelled" | "interrupted";
+
+export interface TestResult {
+  outcome: "passed" | "failed" | "no_tests" | "incomplete" | "unknown";
+  total?: number;
+  passed?: number;
+  failed?: number;
+  skipped?: number;
+}
+
+export interface Run {
+  id: string;
+  command: string;
+  app: string;
+  status: RunStatus;
+  started: number;
+  seconds: number | null;
+  exit_code: number | null;
+  tests: TestResult | null;
+}
+
+export interface RunLog {
+  status: RunStatus;
+  total_lines: number;
+  first_line: number;
+  lines: string[];
+  failures: { test_id: string; location: string; message: string }[];
+}
+
+export type Period = "day" | "month" | "year";
+
+export interface Usage {
+  full_tokens: number;
+  sent_tokens: number;
+  saved_tokens: number;
+  saved_percent: number | null;
+  apps: { title: string; calls: number; sent_tokens: number; full_tokens: number }[];
+  bars: Record<string, { sent: number; full: number; calls: number }>;
+}
+
+export type ConnectResult =
+  | { status: "connected"; next_step: string }
+  | { status: "other_entry"; title: string }
+  | { status: "manual"; reason: string; steps: string };
+
+export interface Check {
+  good: boolean;
+  text: string;
+  fix: string;
+}
+
+export class EngineError extends Error {
+  constructor(
+    message: string,
+    readonly code: string,
+  ) {
+    super(message);
+  }
+}
+
+type Answer = { ok: true; data: unknown } | { ok: false; error: { code: string; message: string } };
+
+async function ask<T>(action: string, args: Record<string, unknown> = {}): Promise<T> {
+  const answer: Answer =
+    import.meta.env.DEV && !isTauri()
+      ? await (await import("./engine.preview")).answer(action, args)
+      : await invoke("ask_engine", { action, arguments: args });
+  if (!answer.ok) throw new EngineError(answer.error.message, answer.error.code);
+  return answer.data as T;
+}
+
+export const engine = {
+  state: () => ask<AppState>("state"),
+  connect: (app: string, replace = false) => ask<ConnectResult>("connect", { app, replace }),
+  disconnect: (app: string) => ask<{ note: string | null }>("disconnect", { app }),
+  allow: (folder: string, apps: string[], broadIsFine = false) =>
+    ask<{ status: "allowed" | "broad"; path?: string }>("allow", { folder, apps, broad_is_fine: broadIsFine }),
+  revoke: (folder: string) => ask("revoke", { folder }),
+  setAccess: (folder: string, app: string, reading: boolean, commands: boolean) =>
+    ask("set_access", { folder, app, reading, commands }),
+  answer: (id: number, answer: "once" | "always" | "deny") =>
+    ask<{ saved: boolean }>("answer", { request_id: id, answer }),
+  forget: (id: number) => ask("forget", { request_id: id }),
+  runs: () => ask<{ runs: Run[] }>("recent_runs"),
+  runLog: (id: string, firstLine: number) => ask<RunLog>("run_log", { run_id: id, first_line: firstLine }),
+  stopRun: (id: string) => ask("stop_run", { run_id: id }),
+  deleteRun: (id: string) => ask("delete_run", { run_id: id }),
+  clearRuns: () => ask("clear_runs"),
+  usage: (period: Period, when: string) => ask<Usage>("usage", { period, when }),
+  setRecording: (on: boolean) => ask("set_recording", { on }),
+  clearUsage: () => ask("clear_usage"),
+  setExportFolder: (folder: string) => ask("set_export_folder", { folder }),
+  check: () => ask<{ checks: Check[] }>("check"),
+};
+
+export async function pickFolder(): Promise<string | null> {
+  return isTauri() ? invoke<string | null>("pick_folder") : "D:\\Clients\\Harbor Foods";
+}
+
+export async function restartEngine(): Promise<void> {
+  if (isTauri()) await invoke("restart_engine");
+}
+
+/** Calls back on every change, whether it came from this window, an AI app or the command line. */
+export function onEvent(event: "changed" | "engine-failed", callback: () => void): () => void {
+  if (!isTauri()) return () => {};
+  const stop = listen(event, callback);
+  return () => void stop.then((unlisten) => unlisten());
+}
+
+/** Calls back with folders or files that were dropped on the window. */
+export function onDrop(callbacks: { over: (inside: boolean) => void; drop: (paths: string[]) => void }): () => void {
+  if (!isTauri()) return () => {};
+  const stops = [
+    listen("tauri://drag-enter", () => callbacks.over(true)),
+    listen("tauri://drag-leave", () => callbacks.over(false)),
+    listen<{ paths: string[] }>("tauri://drag-drop", (event) => {
+      callbacks.over(false);
+      callbacks.drop(event.payload.paths);
+    }),
+  ];
+  return () => stops.forEach((stop) => void stop.then((unlisten) => unlisten()));
+}

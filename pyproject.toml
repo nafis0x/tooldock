@@ -1,6 +1,6 @@
 [project]
 name = "tooldock"
-version = "0.2.0"
+version = "0.3.0"
 description = "Lets AI apps search documents and run commands with short results."
 readme = "README.md"
 license = "Apache-2.0"
@@ -23,6 +23,7 @@ build-backend = "hatchling.build"
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff", "fpdf2>=2.8", "python-docx>=1.1"]
+desktop = ["pyinstaller>=6"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

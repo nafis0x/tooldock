@@ -62,15 +62,24 @@ class RunStore:
             ).fetchall()
         return [run for row in rows if (run := self.get(row["id"]))]
 
-    def delete(self, *, everything: bool = False) -> int:
-        """Delete finished runs that are old or whose folder is no longer allowed."""
+    def delete(self, *, everything: bool = False, only: str | None = None) -> int:
+        """Delete finished runs: all, one, or those that are old or no longer allowed."""
+        now = time.time()
         with self.database.open() as db:
+            if only is not None:
+                chosen, values = "id = ?", (only,)
+            elif everything:
+                chosen, values = "1", ()
+            else:
+                chosen = (
+                    "(updated < ? OR NOT EXISTS (SELECT 1 FROM command_folders AS allowed "
+                    "WHERE allowed.connection_id = runs.connection_id "
+                    "AND allowed.folder_id = runs.folder_id))"
+                )
+                values = (now - KEEP_SECONDS,)
             rows = db.execute(
-                "SELECT id FROM runs WHERE (status != 'running' OR updated < ?) AND "
-                "(? OR updated < ? OR NOT EXISTS (SELECT 1 FROM command_folders AS allowed "
-                "WHERE allowed.connection_id = runs.connection_id "
-                "AND allowed.folder_id = runs.folder_id))",
-                (time.time() - SILENT_SECONDS, everything, time.time() - KEEP_SECONDS),
+                f"SELECT id FROM runs WHERE (status != 'running' OR updated < ?) AND {chosen}",
+                (now - SILENT_SECONDS, *values),
             ).fetchall()
             db.executemany("DELETE FROM runs WHERE id = ?", [(row["id"],) for row in rows])
         for row in rows:

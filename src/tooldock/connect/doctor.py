@@ -3,6 +3,7 @@
 import os
 import sqlite3
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 import anyio
@@ -15,55 +16,56 @@ from tooldock.errors import SETTINGS_DAMAGED, ToolDockError
 from tooldock.system.paths import data_folder
 
 
+@dataclass
+class Check:
+    """One thing that was checked, and how to fix it if it failed."""
+
+    good: bool
+    text: str
+    fix: str = ""
+
+
 def run_doctor(manager: Manager) -> int:
     """Print every check. Returns 0 when nothing needs fixing."""
-    problems = 0
+    checks = check_setup(manager)
+    for check in checks:
+        print(f"{'OK     ' if check.good else 'PROBLEM'} {check.text}")
+        if check.fix and not check.good:
+            print(f"        Fix: {check.fix}")
+    problems = sum(not check.good for check in checks)
+    print("\nEverything looks good." if not problems else f"\nProblems found: {problems}")
+    return 1 if problems else 0
 
-    def report(good: bool, text: str, fix: str = "") -> None:
-        nonlocal problems
-        problems += not good
-        print(
-            f"{'OK     ' if good else 'PROBLEM'} {text}"
-            + (f"\n        Fix: {fix}" if fix and not good else "")
-        )
 
+def check_setup(manager: Manager) -> list[Check]:
+    """Check settings, connections, folders and whether ToolDock starts."""
     try:
         connections = [row for row in manager.database.connections() if row["app"] != COMMAND_LINE]
-        report(True, "Settings can be read")
     except ToolDockError as error:
         fix = "Close your AI apps and try again."
         if error.code == SETTINGS_DAMAGED:
             fix = f"Rename {data_folder() / 'settings.db'}, then run: tooldock setup"
-        report(False, error.message, fix)
-        return 1
-    report(_has_search(), "Search is available", "Use Python 3.12 from python.org.")
-    report(bool(connections), "At least one AI app is connected", "tooldock setup")
+        return [Check(False, error.message, fix)]
+    checks = [
+        Check(True, "Settings can be read"),
+        Check(_has_search(), "Search is available", "Use Python 3.12 from python.org."),
+        Check(bool(connections), "At least one AI app is connected", "tooldock setup"),
+    ]
     for row in connections:
         title = TITLES.get(row["app"], row["app"])
-        problem = _entry_problem(row)
-        report(
-            problem is None,
-            f"{title} settings" + (f": {problem}" if problem else ""),
-            f"tooldock connect {row['app']}",
-        )
+        problem = entry_problem(row)
+        text = f"{title} settings" + (f": {problem}" if problem else "")
+        checks.append(Check(problem is None, text, f"tooldock connect {row['app']}"))
         folders = manager.permissions.folders(row["id"])
-        report(
-            bool(folders), f"{title} has {len(folders)} allowed folders", "tooldock allow FOLDER"
-        )
+        text = f"{title} has {len(folders)} allowed folders"
+        checks.append(Check(bool(folders), text, "tooldock allow FOLDER"))
         for folder in folders:
-            report(
-                folder.path.is_dir(),
-                f"{title} can reach {folder.path}",
-                f'Reconnect the drive, or run: tooldock revoke "{folder.path}"',
-            )
+            fix = f'Reconnect the drive, or run: tooldock revoke "{folder.path}"'
+            checks.append(Check(folder.path.is_dir(), f"{title} can reach {folder.path}", fix))
     if connections:
-        report(
-            _can_start(connections[0]["id"]),
-            "ToolDock starts and answers",
-            f"Reinstall ToolDock. Details may be in {data_folder() / 'tooldock.log'}",
-        )
-    print("\nEverything looks good." if not problems else f"\nProblems found: {problems}")
-    return 1 if problems else 0
+        fix = f"Reinstall ToolDock. Details may be in {data_folder() / 'tooldock.log'}"
+        checks.append(Check(_can_start(connections[0]["id"]), "ToolDock starts and answers", fix))
+    return checks
 
 
 def _has_search() -> bool:
@@ -75,7 +77,7 @@ def _has_search() -> bool:
     return True
 
 
-def _entry_problem(row: dict) -> str | None:
+def entry_problem(row: dict) -> str | None:
     app = APPS.get(row["app"])
     if app is None:
         return "unknown app"

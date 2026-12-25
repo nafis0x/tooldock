@@ -1,0 +1,114 @@
+// Example data for working on the screens in a normal browser with `npm run dev`.
+// The desktop app never uses this file.
+import type { AppState, Run } from "./engine";
+
+const empty = new URLSearchParams(location.search).has("empty");
+const app = (name: string, title: string, connected: boolean, more = {}) => ({
+  name, title, connected, installed: true, problem: null, last_used: connected ? today() : null,
+  next_step: `Start a new ${title} session to load ToolDock.`, ...more,
+});
+
+const state: AppState = {
+  apps: [
+    app("claude-code", "Claude Code", !empty),
+    app("claude-desktop", "Claude Desktop", false, { installed: false }),
+    app("vscode", "VS Code", !empty, { problem: empty ? null : "it points to a ToolDock that no longer exists" }),
+    app("gemini-cli", "Gemini CLI", false),
+    app("codex", "Codex", false, { installed: false }),
+  ],
+  folders: empty ? [] : [
+    { path: "D:\\Projects\\shop", name: "shop", reachable: true, readers: ["claude-code", "vscode"], runners: ["claude-code"] },
+    { path: "E:\\Archive\\Annual reports", name: "Annual reports", reachable: false, readers: ["claude-code"], runners: [] },
+  ],
+  waiting: empty ? [] : [
+    { id: 1, app: "Claude Code", command: "npm test", folder: "D:\\Projects\\shop", subfolder: "", program: "C:\\Program Files\\nodejs\\npm.cmd", chooses_tests: true },
+    { id: 2, app: "Claude Code", command: 'python -c "import shutil; shutil.rmtree(\'build\')" --verbose --with-a-very-long-option=that-should-wrap-inside-the-box-and-never-be-hidden', folder: "D:\\Projects\\shop", subfolder: "api", program: "C:\\Python312\\python.exe", chooses_tests: false },
+  ],
+  always: empty ? [] : [
+    { id: 9, app: "Claude Code", command: "npm run build", folder: "D:\\Projects\\shop", subfolder: "", program: "C:\\Program Files\\nodejs\\npm.cmd", chooses_tests: false },
+  ],
+  export_folder: "C:\\Users\\you\\ToolDock Exports",
+  recording: true,
+};
+
+const now = Date.now() / 1000;
+const run = (id: string, command: string, status: Run["status"], ago: number, more = {}): Run => ({
+  id, command, app: "Claude Code", status, started: now - ago, seconds: 4.2, exit_code: status === "completed" ? 0 : 1, tests: null, ...more,
+});
+let runs: Run[] = empty ? [] : [
+  run("run-1", "npm run dev", "running", 60, { seconds: null, exit_code: null }),
+  run("run-2", "npm test", "failed", 300, { tests: { outcome: "failed", total: 214, passed: 211, failed: 3, skipped: 0 } }),
+  run("run-3", "npm run build", "completed", 4000),
+  run("run-4", "python -m pytest", "completed", 90000, { tests: { outcome: "passed", total: 96, passed: 95, failed: 0, skipped: 1 } }),
+  run("run-5", "python scripts/import.py", "timed_out", 200000),
+];
+
+function today(): string {
+  return new Date().toLocaleDateString("sv");
+}
+
+function bars(period: string, when: string) {
+  const result: Record<string, { sent: number; full: number; calls: number }> = {};
+  const count = period === "year" ? 12 : 25;
+  for (let n = 1; n <= count && !empty; n += n % 6 === 0 ? 3 : 1) {
+    const full = ((n * 7919) % 83) * 1200;
+    result[`${when}-${String(n).padStart(2, "0")}`] = { full, sent: n === 4 ? full + 9000 : Math.round(full * 0.18) + 900, calls: n };
+  }
+  return result;
+}
+
+const actions: Record<string, (args: any) => unknown> = {
+  state: () => structuredClone(state),
+  connect: ({ app: name }) => {
+    if (name === "gemini-cli") return { status: "manual", reason: "settings.json has comments, so it was not changed.", steps: 'Add this to settings.json:\n{ "mcpServers": { "tooldock": { } } }' };
+    Object.assign(state.apps.find((item) => item.name === name)!, { connected: true, problem: null });
+    return { status: "connected", next_step: "Start a new session to load ToolDock." };
+  },
+  disconnect: ({ app: name }) => {
+    state.apps.find((item) => item.name === name)!.connected = false;
+    return { note: null };
+  },
+  allow: ({ folder, apps, broad_is_fine }) => {
+    if (/^[A-Z]:\\?$/.test(folder) && !broad_is_fine) return { status: "broad" };
+    state.folders.push({ path: folder, name: folder.split("\\").pop()!, reachable: true, readers: apps, runners: [] });
+    return { status: "allowed", path: folder };
+  },
+  revoke: ({ folder }) => ((state.folders = state.folders.filter((item) => item.path !== folder)), {}),
+  set_access: ({ folder, app: name, reading, commands }) => {
+    const item = state.folders.find((entry) => entry.path === folder)!;
+    item.readers = item.readers.filter((entry) => entry !== name).concat(reading ? [name] : []);
+    item.runners = item.runners.filter((entry) => entry !== name).concat(reading && commands ? [name] : []);
+    if (!item.readers.length) state.folders = state.folders.filter((entry) => entry !== item);
+    return {};
+  },
+  answer: ({ request_id }) => {
+    state.waiting = state.waiting.filter((item) => item.id !== request_id);
+    return { saved: true };
+  },
+  forget: ({ request_id }) => ((state.always = state.always.filter((item) => item.id !== request_id)), {}),
+  recent_runs: () => ({ runs }),
+  run_log: ({ run_id }) => ({
+    status: runs.find((item) => item.id === run_id)?.status, total_lines: 40, first_line: 0,
+    lines: Array.from({ length: 40 }, (_, n) => (n === 20 ? "FAIL src/cart.test.ts > total adds tax" : `[12:00:${n}] compiled module ${n} without problems`)),
+    failures: run_id === "run-2" ? [{ test_id: "src/cart.test.ts > total adds tax", location: "src/cart.test.ts:41", message: "AssertionError: expected 107.5 to be 110" }] : [],
+  }),
+  stop_run: ({ run_id }) => ((runs = runs.map((item) => (item.id === run_id ? { ...item, status: "cancelled" } : item))), {}),
+  delete_run: ({ run_id }) => ((runs = runs.filter((item) => item.id !== run_id)), {}),
+  clear_runs: () => ((runs = runs.filter((item) => item.status === "running")), {}),
+  usage: ({ period, when }) => {
+    const all = bars(period, when);
+    const full = Object.values(all).reduce((sum, bar) => sum + bar.full, 0);
+    const sent = Object.values(all).reduce((sum, bar) => sum + bar.sent, 0);
+    return { full_tokens: full, sent_tokens: sent, saved_tokens: full - sent, saved_percent: full ? Math.round((100 * (full - sent)) / full) : null, bars: all,
+      apps: empty ? [] : [{ title: "Claude Code", calls: 312, sent_tokens: sent - 9000, full_tokens: full - 40000 }, { title: "VS Code", calls: 48, sent_tokens: 9000, full_tokens: 40000 }] };
+  },
+  set_recording: ({ on }) => ((state.recording = on), {}),
+  clear_usage: () => ({}),
+  set_export_folder: ({ folder }) => ((state.export_folder = folder), {}),
+  check: () => ({ checks: [{ good: true, text: "Settings can be read", fix: "" }, { good: false, text: "VS Code settings: it points to a ToolDock that no longer exists", fix: "tooldock connect vscode" }] }),
+};
+
+export async function answer(action: string, args: Record<string, unknown>) {
+  await new Promise((done) => setTimeout(done, 120));
+  return { ok: true as const, data: actions[action](args) };
+}

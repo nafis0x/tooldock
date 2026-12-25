@@ -1,0 +1,193 @@
+"""The desktop window can do everything it needs, and nothing more."""
+
+import json
+import os
+import subprocess
+import sys
+import time
+
+import pytest
+
+from tooldock.connect.apps import APPS
+from tooldock.desktop import DesktopActions, answer_request
+from tooldock.system.program import own_command
+
+
+class Window:
+    def __init__(self, manager):
+        self.actions = DesktopActions(manager)
+
+    def ask(self, action: str, **arguments) -> dict:
+        line = json.dumps({"id": 7, "action": action, "arguments": arguments})
+        answer = answer_request(self.actions, line)
+        assert answer["id"] == 7
+        return answer
+
+    def data(self, action: str, **arguments) -> dict:
+        answer = self.ask(action, **arguments)
+        assert answer["ok"], answer
+        return answer["data"]
+
+
+@pytest.fixture
+def window(manager) -> Window:
+    return Window(manager)
+
+
+def test_connect_allow_and_disconnect(window, docs):
+    assert not any(app["connected"] for app in window.data("state")["apps"])
+    assert window.data("connect", app="gemini-cli")["status"] == "connected"
+    assert window.data("allow", folder=str(docs), apps=["gemini-cli"])["status"] == "allowed"
+    state = window.data("state")
+    app = next(app for app in state["apps"] if app["name"] == "gemini-cli")
+    assert app["connected"] and app["problem"] is None
+    assert state["folders"] == [{
+        "path": str(docs), "name": "Reports", "reachable": True, "readers": ["gemini-cli"], "runners": [],
+    }]  # fmt: skip
+    window.data("disconnect", app="gemini-cli")
+    assert window.data("state")["folders"] == [] and APPS["gemini-cli"].entry() is None
+
+
+def test_foreign_and_unusual_settings_are_explained(window):
+    path = APPS["vscode"].settings_path()
+    path.parent.mkdir(parents=True)
+    path.write_text('{"servers": {"tooldock": {"command": "other"}}}')
+    assert window.data("connect", app="vscode")["status"] == "other_entry"
+    assert "other" in path.read_text()
+    assert window.data("connect", app="vscode", replace=True)["status"] == "connected"
+    path.write_text("{ // comment\n}")
+    answer = window.data("connect", app="vscode")
+    assert answer["status"] == "manual" and "tooldock" in answer["steps"]
+
+
+def test_whole_drive_needs_a_second_yes(window, docs):
+    window.data("connect", app="gemini-cli")
+    assert window.data("allow", folder=docs.anchor, apps=["gemini-cli"]) == {"status": "broad"}
+    assert window.data("state")["folders"] == []
+    window.data("allow", folder=docs.anchor, apps=["gemini-cli"], broad_is_fine=True)
+    assert len(window.data("state")["folders"]) == 1
+
+
+def test_access_switches(window, docs, client, other_client):
+    client.allow(docs)
+    other_client.allow(docs)
+    window.data("set_access", folder=str(docs), app="claude-code", reading=True, commands=True)
+    folder = window.data("state")["folders"][0]
+    assert folder["runners"] == ["claude-code"] and sorted(folder["readers"]) == [
+        "claude-code",
+        "gemini-cli",
+    ]
+    window.data("set_access", folder=str(docs), app="claude-code", reading=False, commands=True)
+    folder = window.data("state")["folders"][0]
+    assert folder["runners"] == [] and folder["readers"] == ["gemini-cli"]
+    docs.rmdir()
+    assert window.data("state")["folders"][0]["reachable"] is False
+    assert window.data("revoke", folder=str(docs))["apps"] == ["gemini-cli"]
+
+
+def test_answering_once_is_enough(window, client, docs):
+    workspace = client.allow(docs)
+    client.manager.allow_commands(docs)
+    command = [sys.executable, "-c", "print('ran')"]
+    client.call("terminal_run", workspace_id=workspace, command=command)
+    waiting = window.data("state")["waiting"]
+    assert (
+        len(waiting) == 1
+        and waiting[0]["app"] == "Claude Code"
+        and waiting[0]["program"] == sys.executable
+    )
+    assert window.data("answer", request_id=waiting[0]["id"], answer="always") == {"saved": True}
+    assert window.data("answer", request_id=waiting[0]["id"], answer="deny") == {"saved": False}
+    run = client.data("terminal_run", workspace_id=workspace, command=command)
+    assert run["output"] == "ran"
+    shown = window.data("recent_runs")["runs"][0]
+    assert (shown["id"], shown["status"], shown["exit_code"]) == (run["run_id"], "completed", 0)
+    assert window.data("run_log", run_id=run["run_id"], first_line=-500)["lines"] == ["ran"]
+    window.data("forget", request_id=window.data("state")["always"][0]["id"])
+    again = client.error("terminal_run", workspace_id=workspace, command=command)
+    assert again["code"] == "APPROVAL_REQUIRED"
+    assert window.data("delete_run", run_id=run["run_id"]) == {"deleted": 1}
+    assert not window.ask("run_log", run_id=run["run_id"])["ok"]
+
+
+def test_stop_a_run_from_the_window(window, client, docs):
+    workspace = client.allow(docs)
+    client.manager.allow_commands(docs)
+    arguments = {
+        "workspace_id": workspace,
+        "command": [sys.executable, "-c", "import time; time.sleep(60)"],
+    }
+    client.call("terminal_run", **arguments, background=True)
+    window.data("answer", request_id=window.data("state")["waiting"][0]["id"], answer="once")
+    run = client.data("terminal_run", **arguments, background=True)
+    assert window.data("delete_run", run_id=run["run_id"]) == {"deleted": 0}
+    window.data("stop_run", run_id=run["run_id"])
+    deadline = time.monotonic() + 10
+    while (
+        time.monotonic() < deadline and window.data("recent_runs")["runs"][0]["status"] == "running"
+    ):
+        time.sleep(0.1)
+    assert window.data("recent_runs")["runs"][0]["status"] == "cancelled"
+    client.box.close()
+
+
+def test_usage_bars(window, manager):
+    manager.database.add_usage("2026-12-01", "vscode", "x", 2, 10, 100)
+    manager.database.add_usage("2026-12-03", "vscode", "x", 1, 30, 20)
+    manager.database.add_usage("2026-11-03", "vscode", "x", 1, 5, 50)
+    month = window.data("usage", period="month", when="2026-12")
+    assert month["bars"] == {
+        "2026-12-01": {"sent": 10, "full": 100, "calls": 2}, "2026-12-03": {"sent": 30, "full": 20, "calls": 1},
+    }  # fmt: skip
+    assert month["saved_tokens"] == 80 and month["apps"][0]["title"] == "VS Code"
+    assert list(window.data("usage", period="year", when="2026")["bars"]) == ["2026-11", "2026-12"]
+    assert not window.ask("usage", period="year", when="%")["ok"]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "not json",
+        "[]",
+        "5",
+        '{"id": 7}',
+        '{"id": 7, "action": "manager"}',
+        '{"id": 7, "action": "_run"}',
+        '{"id": 7, "action": "__class__"}',
+        '{"id": 7, "action": "state", "arguments": {"x": 1}}',
+        '{"id": 7, "action": "answer", "arguments": {"request_id": "1", "answer": "once"}}',
+        '{"id": 7, "action": "answer", "arguments": {"request_id": 1, "answer": "yes"}}',
+        '{"id": 7, "action": ["state"]}',
+        '{"id": 7, "action": "disconnect", "arguments": {"app": "../x"}}',
+    ],
+)
+def test_unexpected_requests_are_refused(window, line):
+    answer = answer_request(window.actions, line)
+    assert answer["ok"] is False and answer["error"]["code"] == "INVALID_INPUT"
+
+
+def test_the_window_hears_about_changes_made_elsewhere(manager, docs):
+    manager.database.connections()
+    process = subprocess.Popen(
+        own_command("desktop-worker"),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        env=dict(os.environ),
+    )
+    process.stdin.write(b'{"id": 1, "action": "state"}\n')
+    process.stdin.flush()
+    seen = [json.loads(process.stdout.readline()) for _ in range(2)]
+    assert {message.get("id", message.get("event")) for message in seen} == {1, "changed"}
+    manager.prepare_connection("codex")
+    assert json.loads(process.stdout.readline())["event"] == "changed"
+    process.stdin.close()
+    assert process.wait(10) == 0
+
+
+def test_disconnect_all(window, docs, capsys):
+    from tooldock.cli import main
+
+    for app in ("gemini-cli", "vscode", "codex"):
+        window.data("connect", app=app)
+    assert main(["disconnect-all"]) == 0
+    assert all(APPS[app].entry() is None for app in ("gemini-cli", "vscode", "codex"))

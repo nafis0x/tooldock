@@ -15,7 +15,8 @@ from tooldock.system.processes import limit_own_memory
 LINUX_MEMORY_MB = 6000  # Linux counts reserved memory, which is far more than is used.
 
 
-def main() -> None:
+def run_worker(ending: str) -> None:
+    """Convert the document from stdin."""
     limit_own_memory(LINUX_MEMORY_MB)
     data = sys.stdin.buffer.read()
     # Keep stdout for messages only. Stray prints go to stderr.
@@ -27,7 +28,7 @@ def main() -> None:
         output.flush()
 
     try:
-        for item in convert(data, sys.argv[1]):
+        for item in convert(data, ending):
             if isinstance(item, Total):
                 send("total", item.count)
             elif isinstance(item, Bookmarks):
@@ -46,7 +47,3 @@ def main() -> None:
             UNSUPPORTED_FORMAT, "The document is damaged or uses an unusual layout."
         )
         send("error", problem.as_dict())
-
-
-if __name__ == "__main__":
-    main()

@@ -181,9 +181,7 @@ def helpers_running(marker: str) -> bool:
         listing = subprocess.run(
             ["ps", "-eo", "ppid,args"], check=False, capture_output=True, text=True
         )
-    return any(
-        marker in line and "documents.worker" in line for line in listing.stdout.splitlines()
-    )
+    return any(marker in line and "convert-worker" in line for line in listing.stdout.splitlines())
 
 
 def test_starts_quickly(client):
