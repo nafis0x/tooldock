@@ -1,7 +1,7 @@
 # ToolDock capability map
 [Design](2026-12-19-foundation-design.md) · [Acceptance criteria by ID](../../project-requirements.md)
 
-Each row owns its IDs. Dependencies indicate prerequisites, not release assignments. The first release takes F01 and F08, then F05 and F06, F35, the desktop app and F27. See [release planning](../../project-requirements.md#7-release-planning-during-implementation).
+Each row owns its IDs. Dependencies indicate prerequisites, not release assignments. The first release takes F01 and F08, then F05 and F06, F35 and F40 with approved commands from F34, the desktop app and F27. See [release planning](../../project-requirements.md#7-release-planning-during-implementation).
 
 | Owner | Requirements | Depends on | Proof |
 |---|---|---|---|

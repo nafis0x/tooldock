@@ -10,6 +10,8 @@ Revised 25 December 2026 to follow the first release order.
 **Tech Stack:** Python 3.12, pytest and MCP.
 **Spec:** [Contracts](../specs/local-tools.md) and [requirements §6](../../project-requirements.md)
 
+Run this plan in the test stage, after a version is built.
+
 ## Baselines
 Compare with what a capable agent already does, not only with reading a whole file.
 - Documents: the client's native PDF reading, an agent-written extraction script, and full Markdown from an existing converter such as MarkItDown or Docling.

@@ -156,7 +156,7 @@ Technical choices still open include the implementation language and stack, form
 
 ## 4. How integrations work
 
-1. The user configures a supported client and grants a folder once. Running tests needs a separate permission, given once per project.
+1. The user configures a supported client and grants a folder once. Running commands and tests needs a separate permission for each project.
 2. The client discovers a small set of tools through Model Context Protocol (MCP).
 3. The assistant requests an operation using a workspace ID, a path relative to the granted folder and structured arguments.
 4. The engine checks permissions, input limits and file revision, then dispatches the operation to the appropriate format handler.
@@ -185,7 +185,7 @@ Apply the limit after aggregation. For a follow-up export, reuse the computed re
 
 ### Browser, desktop and VS Code connections
 
-Users configure ToolDock Desktop once and connect each assistant they choose. The assistant can request spreadsheet, document and terminal operations from the same local engine within its own grants. Users can allow PDF search from a browser while granting test execution only to a VS Code assistant. Website connections start with read-only document tools and cannot run tests.
+Users configure ToolDock Desktop once and connect each assistant they choose. The assistant can request spreadsheet, document and terminal operations from the same local engine within its own grants. Users can allow PDF search from a browser while granting test execution only to a VS Code assistant. Website connections start with read-only document tools. Edits and commands from a website are an optional later step that requires isolation and approval of every command.
 
 | Surface | Candidates to evaluate | Proposed connection |
 |---|---|---|
@@ -242,16 +242,17 @@ The first release follows this order. The [foundation plan](superpowers/plans/20
 | Step | Deliverable | Feature IDs |
 |---|---|---|
 | 1 | Folder grants and a local MCP and CLI connection | F01, F08 |
-| 2 | Markdown converter with outline, search, section reading and export for text-based PDFs | F05, F06, part of F54 |
-| 3 | Test runner for pytest and one JavaScript runner | F35, parts of F38 and F39 |
+| 2 | Markdown converter with outline, search, section reading and export for text-based PDF, Word, Excel, PowerPoint, CSV and TXT files | F05, F06, F18, part of F54 |
+| 3 | Approved terminal commands, background runs, and test results for pytest and one JavaScript runner | F35, F40, parts of F34, F38 and F39 |
 | 4 | Desktop app for folders, connections and logs | Parts of F28, F42, F43 and F44 |
 | 5 | Website connection, read-only at first | F27 |
+| 6 | Optional: project edits and approved commands from the browser, with isolation | F27, parts of F10 and F34 |
 
-Step 3 runs only test commands the user has registered. Arbitrary command execution (F34) and its isolation requirements come later. Until then, tell users that test code runs with their own system permissions. Benchmark steps 2 and 3 before expanding them. Excel and all other features remain unassigned.
+Step 3 runs only commands the user has approved. The isolation requirements in F34 apply from step 6. Until then, tell users that commands run with their own system permissions. Benchmark steps 2 and 3 before expanding them. Excel and all other features remain unassigned.
 
 Keep the catalog as the source of product scope. Plan later releases by grouping feature IDs by user workflow, dependencies, risk and benchmark evidence. Record supported formats, clients, limitations and tests for each selected feature. Split broad capabilities into smaller tasks as needed. Keep unassigned features in the catalog.
 
-Before implementing each capability, write a capability specification, error cases and failing tests. Keep format handling separate from client adapters. Evaluate libraries against representative files and redistribution terms before choosing them.
+Before implementing each capability, write a capability specification and its error cases. Turn those cases into automated tests after the version is built and before it is released. Keep format handling separate from client adapters. Evaluate libraries against representative files and redistribution terms before choosing them.
 
 ## 8. Distribution and business model
 
