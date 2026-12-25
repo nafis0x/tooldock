@@ -1,0 +1,1 @@
+Tests for src/tooldock/engines. Use synthetic fixtures and isolated temporary directories.

@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ToolDock • Your first desktop app</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7f5ed;color:#132e31;font:17px/1.6 system-ui,sans-serif}main,nav{width:min(100% - 36px,1000px);margin:auto}nav, .row{display:flex;flex-wrap:wrap;align-items:center;gap:16px}nav{padding:20px 0;font-size:15px}nav b{margin-right:auto;font-size:21px}a{color:#09665e;text-underline-offset:4px}header{background:#103f40;color:#fff;padding:46px 0}header main{display:grid;grid-template-columns:1.2fr 1fr;gap:32px;align-items:center}h1,h2,h3{line-height:1.12;letter-spacing:-.035em}h1{font-size:clamp(42px,6vw,74px);margin:15px 0}h2{font-size:clamp(29px,4vw,43px);margin:10px 0 20px}h3{font-size:23px}small,.tag{font: bold 13px/1.6 monospace;letter-spacing:.08em;text-transform:uppercase;color:#117265}header small{color:#b6f8d4}section{padding:44px 0;border-bottom:1px solid #bfcac0}p{max-width:77ch}article,.panel{background:white;border:1px solid #d3dad1;border-radius:15px;padding:22px}.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:15px}article h3{margin:0 0 10px}.panel{margin:20px 0}.note{background:#ffebbc;padding:18px;border-left:5px solid #de872d}button{cursor:pointer;font:inherit;border:1px solid #12685c;border-radius:7px;background:white;color:#124442;padding:9px 15px}button[aria-pressed=true],button.primary{background:#11665d;color:white}button:focus-visible,a:focus-visible{outline:3px solid #db7920} .flow{display:flex;align-items:center;gap:8px;margin:20px 0}.flow b{padding:14px 6px;background:#dceae4;text-align:center;border-radius:9px;flex:1;font-size:15px}.flow b.current{background:#ffda88;outline:2px solid #95530f}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#123c40;color:#dcfae9;padding:18px;border-radius:10px}dt{font-weight:bold}dd{margin:0 0 16px}summary{cursor:pointer;font-weight:bold}details{padding:13px 0;border-bottom:1px solid #d4d9ce}.track{background:#e7e9e4;height:20px;border-radius:5px;margin:6px 0 16px}.track div{height:100%;background:#16796c;border-radius:5px}svg{width:100%}header p{color:#d1e7df}.big{font-size:38px;font-weight:bold;color:#106559}footer{padding:30px 0}li{margin-bottom:10px} @media(max-width:720px){header main,.grid{grid-template-columns:1fr}.flow{flex-direction:column}.flow b{width:100%}.flow span{transform:rotate(90deg)}nav{gap:10px}header{padding:25px 0}}@media print{nav,button{display:none}article,.panel,svg{break-inside:avoid}*{print-color-adjust:exact}}
+</style><style>code{background:#e3ece7;padding:2px 4px;overflow-wrap:anywhere}pre{font-size:15px}table{border-collapse:collapse;width:100%;font-size:16px}th,td{text-align:left;vertical-align:top;border-bottom:1px solid #ccd5ca;padding:12px 6px}th{color:#17655e}button:disabled{opacity:.5} .row{margin-top:14px} @media(max-width:550px){table{font-size:14px}td,th{padding:7px 3px}}</style>
+<nav><b>◩ ToolDock</b><a href="#inside">Inside</a><a href="#build">Build</a><a href="#run">Run</a><a href="#debug">Debug</a></nav>
+<header><main><div><small>Desktop development for web developers</small><h1>From React to an .exe</h1><p>You already know what happens when someone opens a website. What happens when they double-click ToolDock.exe? Follow one button through development, packaging and execution.</p></div>
+<svg viewBox="0 0 400 324" role="img" aria-label="A native ToolDock window contains a WebView running React. Messages connect the window to Rust and a separate Python worker."><g font-family="system-ui" fill="#113e3e"><rect x="8" y="6" width="384" height="228" rx="14" fill="#faf9ef"/><text x="25" y="32">ToolDock.exe</text><text x="307" y="32">–　□　×</text><rect x="20" y="48" width="360" height="103" rx="8" fill="#c9efde"/><text x="38" y="76" font-weight="700">WebView2 · React screen</text><rect x="38" y="91" width="150" height="41" rx="7" fill="#134541"/><text x="51" y="117" fill="white">Inspect workbook</text><text x="228" y="117">sales.xlsx</text><text x="35" y="177">↕  Typed messages</text><text x="35" y="211" font-weight="700">Tauri core · Rust</text><path d="M200 234V269m-6-28 6-7 6 7m-12 21 6 7 6-7" stroke="#fff" stroke-width="2" fill="none"/><rect x="8" y="270" width="384" height="49" rx="9" fill="#ffdc93"/><text x="34" y="301" font-weight="700">Python worker · separate process</text></g></svg></main></header>
+<main><section id="inside"><small>01 / Start with what you know</small><h2>Where did the browser go?</h2>
+<p>Imagine a tiny web app with one button. You select an Excel workbook, click <strong>Inspect</strong> and see its sheet names. In a typical web app, React sends a file to your FastAPI server. In this desktop design the file already lives on the computer doing the work.</p>
+<div class="panel"><small>Website</small><div class="flow"><b>Browser tab<br>React</b><span>↔</span><b>HTTP upload</b><span>↔</span><b>Remote server<br>Python</b></div><small>Desktop · same computer</small><div class="flow"><b>WebView<br>React</b><span>↔</span><b>Tauri command<br>Rust</b><span>↔</span><b>Local worker<br>Python</b></div></div>
+<p>A <strong>WebView</strong> is a browser surface embedded inside an app window. On Windows, Tauri uses WebView2. You still write HTML, CSS and React. Windows supplies the window frame, taskbar icon and native file dialogs. Tauri connects those two worlds.</p>
+<table><thead><tr><th>Web concept</th><th>Desktop equivalent in this design</th></tr></thead><tbody>
+<tr><td>React component</td><td>The same component inside a WebView.</td></tr>
+<tr><td>fetch('/api/inspect')</td><td>invoke('inspect', …) sends a message to a registered Rust function.</td></tr>
+<tr><td>API endpoint</td><td>A Tauri command validates the arguments and asks a local worker to do the job.</td></tr>
+<tr><td>Hosted database</td><td>A SQLite file in the user’s app data folder can remember settings across restarts.</td></tr>
+<tr><td>Deploy a new build</td><td>Build a new version. Each computer needs to install the update.</td></tr></tbody></table>
+<p>This lesson uses a proposed Windows design. A small Tauri app can do everything in Rust. ToolDock has a reason to add Python because its document libraries can do the Excel work.</p></section>
+<section><small>02 / Files versus running programs</small><h2>What exactly is an .exe?</h2><p>An executable is a file on disk containing instructions Windows can run. A <strong>process</strong> is a running instance with memory and a process ID. Close it and the file stays on disk. Run it again and Windows creates fresh memory.</p>
+<div class="grid"><article><h3>On disk</h3>The installed executable, bundled interface, Python helper, saved preferences and your workbook survive a restart. Keep user data separate from the installation directory so updates can replace program files safely.</article><article><h3>In memory</h3>React state, open windows, pending requests and Python variables exist while the relevant processes run. Saving a value to SQLite makes it available the next time you launch.</article></div>
+<p>Open Task Manager while using a desktop app. Several entries can belong to one window. The native core, WebView renderer processes and an optional worker each have their own jobs. They exchange messages because they don’t share ordinary variables.</p></section>
+<section id="build"><small>03 / Developer machine</small><h2>How do I start building?</h2>
+<p>On Windows, install Node.js with npm, Rust with Cargo, the Microsoft C++ build tools with a Windows SDK, and the WebView2 runtime if missing. Cargo plays a role similar to npm for Rust. For the workbook helper, add Python and uv. See <a href="https://v2.tauri.app/start/prerequisites/">Tauri’s Windows setup</a>.</p>
+<p>These example commands create a separate learning project. Choose TypeScript, npm, React and TypeScript when prompted.</p>
+<pre>npm create tauri-app@latest desktop-lab
+cd desktop-lab
+npm install
+npm run tauri dev</pre>
+<p>Start by getting the generated window to open. The starter contains a working frontend and native core. The Python worker is a separate addition you would build yourself.</p>
+<pre>desktop-lab/
+├── src/App.tsx             React screen and click handler
+├── package.json            npm dependencies and scripts
+├── src-tauri/
+│   ├── src/lib.rs          Rust commands and startup
+│   ├── Cargo.toml          Rust dependencies
+│   ├── tauri.conf.json     window and build settings
+│   └── capabilities/       allowed Tauri operations
+└── worker/                 proposed addition
+    └── inspect.py          workbook logic</pre>
+<h3>What does the dev command do?</h3>
+<div class="flow"><b>Start Vite</b><span>→</span><b>Compile Rust</b><span>→</span><b>Open window</b><span>→</span><b>Load Vite URL</b></div>
+<p>Vite serves the frontend on localhost during development. Save a React change and Vite can update the screen immediately. Change Rust and the native program needs recompiling. A Python worker needs its own restart or rebuild when its code changes.</p>
+<p class="note">Opening the Vite URL in Chrome shows the UI, but ordinary browser tabs lack Tauri’s native bridge. Test file dialogs and native commands in the app window.</p></section><section><small>04 / Production build</small><h2>How does source code become an installer?</h2>
+<p>A compiler translates source code into instructions for a target computer. A bundler gathers files. An installer puts the finished program on someone’s machine. You’ll use all three.</p>
+<div class="panel"><small>Build chart · three inputs, one package</small>
+<div class="flow"><b>React + TypeScript</b><span>→</span><b>Vite build</b><span>→</span><b>dist/<br>HTML, CSS, JS</b></div>
+<div class="flow"><b>Rust + dist/</b><span>→</span><b>Cargo + Tauri</b><span>→</span><b>ToolDock.exe<br>includes UI</b></div>
+<div class="flow"><b>Python + libraries</b><span>→</span><b>Python packager</b><span>→</span><b>worker.exe<br>includes runtime</b></div><hr>
+<div class="flow"><b>App + worker + icons</b><span>→</span><b>Tauri bundler</b><span>→</span><b>Setup.exe or .msi</b></div></div>
+<p>In the starter, run the following from the folder containing package.json.</p><pre>npm run tauri build</pre>
+<p>In the standard Vite setup, Tauri runs the configured frontend build, takes assets from <code>frontendDist</code>, builds the Rust executable and creates installer packages. Look under <code>src-tauri/target/release/bundle/</code> for the default Windows output.</p>
+<p><strong>Where Python fits.</strong> For ToolDock, first package the worker for the target operating system and processor, for example with PyInstaller. Configure Tauri’s <code>externalBin</code> so it includes the matching helper. Automate that preparation before the Tauri build. Dropping a .py file into the project alone won’t package Python.</p>
+<div class="grid"><article><h3>Setup.exe</h3>The user runs this installer to copy the program and helper, prepare required components and create shortcuts. It can handle a missing WebView2 runtime if configured for it.</article><article><h3>ToolDock.exe</h3>The shortcut launches this program each day. Its WebView loads the built interface locally. Vite, npm, Rust and a separately installed Python are unnecessary on the user’s machine with the worker bundled.</article></div>
+<p>Build a separate package for each operating system and CPU target. A Windows executable cannot simply be renamed into a Mac app.</p></section>
+<section id="run"><small>05 / Interactive runtime diagram</small><h2>What happens after double-click?</h2>
+<p>Press Next to follow one request. The highlighted box shows who is working. This simulation uses a fictional workbook and never touches your files.</p>
+<div class="panel"><div id="steps" class="flow"><b>Windows</b><span>↔</span><b>Rust core</b><span>↔</span><b>WebView</b><span>↔</span><b>React UI</b></div>
+<div class="flow"><b>Rust core</b><span>↔</span><b id="py">Python worker</b><span>↔</span><b id="disk">Workbook</b></div>
+<div aria-live="polite"><small id="counter"></small><h3 id="label"></h3><p id="why"></p><pre id="sample"></pre></div>
+<div class="row"><button id="back">← Back</button><button id="next" class="primary">Next →</button><button id="reset">Restart</button></div></div>
+<h3>What goes across the boundary?</h3>
+<p>IPC means inter-process communication. It’s how two running programs exchange data. Here’s the same UI action written two ways. These snippets illustrate the call, assuming a previously selected file and a registered handler.</p>
+<pre>// Web React
+const response = await fetch('/api/inspect', {
+  method: 'POST',
+  body: formData
+})
+const result = await response.json()
+
+// Desktop React
+import { invoke } from '@tauri-apps/api/core'
+const result = await invoke('inspect', { fileId: 'book_1' })</pre>
+<p>The React call returns a Promise. While it waits, the interface can show a spinner. The Rust handler must register the command and handle the worker asynchronously. A worker error should reject the request so React can clear the spinner and show a useful message.</p>
+<p>One simple Rust-to-Python design uses two pipes. Rust writes a line of JSON to the worker’s standard input. Python writes a reply to standard output and sends diagnostic logs to standard error. Each reply carries a request ID so two simultaneous jobs don’t get mixed up.</p>
+<pre>React → Rust     inspect(book_1)
+Rust → Python    {"id":7,"action":"inspect","file":"book_1"}
+Python → Rust    {"id":7,"sheets":["Sales","Returns"]}
+Rust → React     {"sheets":["Sales","Returns"]}</pre>
+<p>For this example the worker already knows which authorized file book_1 refers to. React cannot grant itself access by inventing an ID. The worker validates the grant before reading. Other communication designs are possible.</p>
+<h3>Where does AI fit?</h3><p>React is one way to request an inspection. A connected assistant can submit the same request through an MCP adapter. Both routes should call the same permission checks and Python function. You can learn the whole desktop lifecycle with a button before connecting an assistant.</p></section>
+<section id="debug"><small>06 / Learn by observing</small><h2>Which part broke?</h2>
+<table><thead><tr><th>Symptom</th><th>First place to look</th></tr></thead><tbody>
+<tr><td>Blank window</td><td>Open WebView developer tools in development. Check JavaScript errors, asset paths and the Vite address.</td></tr>
+<tr><td>Button works visually but no result</td><td>Check the rejected Promise, Rust command registration and permissions.</td></tr>
+<tr><td>Works in dev only</td><td>Check the installed helper path and bundled dependencies. The user’s working directory can differ from yours.</td></tr>
+<tr><td>Window freezes</td><td>Check for blocking I/O or a long calculation on the UI thread. Move that work to the worker.</td></tr>
+<tr><td>Window closes but Python stays running</td><td>Check whether the app deliberately stays in the tray and whether Quit stops its child process.</td></tr></tbody></table>
+<h3>Your first three experiments</h3>
+<ol><li>Run the Tauri starter and change a heading in React. Watch the window update.</li><li>Change the text returned by the starter’s Rust greeting command. Observe the rebuild. You just changed the native side of a desktop app.</li><li>Build the starter, stop Vite and open the packaged app. If the interface loads, you’ve proved that the installed app carries its own frontend.</li></ol>
+<details><summary>Quick check: Does closing the window always stop the app?</summary><p>No. A tray app may hide its window and keep a process alive. Explicit Quit should stop accepting new jobs, finish or cancel active jobs safely, save state and stop the helper.</p></details>
+<details><summary>Quick check: Do I need FastAPI on localhost?</summary><p>No. Tauri commands and worker pipes can complete this example without an HTTP server. Vite’s development server is only for frontend development.</p></details>
+<details><summary>Quick check: What if I change only a CSS file after shipping?</summary><p>The installed copy still contains the earlier CSS. Rebuild and deliver an update to replace those bundled assets.</p></details></section>
+<footer>Official reading · <a href="https://v2.tauri.app/concept/process-model/">Tauri processes</a> · <a href="https://v2.tauri.app/start/frontend/vite/">Vite setup</a> · <a href="https://v2.tauri.app/develop/calling-rust/">Calling Rust</a> · <a href="https://v2.tauri.app/develop/sidecar/">Bundling a worker</a> · <a href="https://v2.tauri.app/distribute/windows-installer/">Windows installers</a></footer></main>
+<script>
+const steps=[
+[0,'You open the shortcut','Windows locates the installed executable and starts a process. It gives the app memory and a process ID.','Shortcut → ToolDock.exe'],
+[1,'Rust starts the app','The native core initializes the window and registers commands. In this design it also starts the bundled Python helper.','ToolDock.exe → worker.exe'],
+[2,'WebView2 loads the screen','The embedded browser reads the HTML, CSS and JavaScript bundled during the build.','index.html → JavaScript → React'],
+[3,'You click Inspect','After you choose sales.xlsx through the native picker, React uses the approved file ID and shows a loading indicator.',"invoke('inspect', { fileId: 'book_1' })"],
+[1,'Rust receives a message','Rust checks the request and forwards the job to the worker. No HTTP upload is needed.','Request 7 → inspect book_1'],
+[4,'Python checks access','The worker resolves the ID against the current workspace permissions. If access has been revoked, it returns an error here.','book_1 → authorized sales.xlsx'],
+[5,'Read the workbook','Python opens the workbook, reads the sheet names and closes the file. It sends only the names back through Rust.','Request 7 ← Sales, Returns'],
+[3,'React updates the display','The Promise resolves. React replaces the loading indicator with the names.','2 sheets • Sales | Returns'],
+[1,'You choose Quit','The native core stops accepting jobs, saves preferences and shuts down the worker. Closing a window could instead hide it in the tray.','Stop worker → close window → exit'],
+[0,'Windows releases memory','The processes have ended. Installed files and saved settings remain on disk for the next launch.','Disk: app + settings + workbook\nMemory: process state released']];
+const get=id=>document.getElementById(id),boxes=[...document.querySelectorAll('#steps b'),get('py'),get('disk')];let i=0;
+function show(){const [active,title,body,example]=steps[i];boxes.forEach((b,j)=>b.classList.toggle('current',j===active));get('counter').textContent='Step '+(i+1)+' / '+steps.length;get('label').textContent=title;get('why').textContent=body;get('sample').textContent=example;get('back').disabled=i===0;get('next').disabled=i===steps.length-1}
+get('next').onclick=()=>{i=Math.min(steps.length-1,i+1);show()};get('back').onclick=()=>{i=Math.max(0,i-1);show()};get('reset').onclick=()=>{i=0;show()};show()
+</script></html>

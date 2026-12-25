@@ -1,0 +1,2 @@
+# Benchmark protocol
+Use synthetic inputs only. Compare identical prompts and client versions with native tools and ToolDock. Record fixture revision, host, cold/warm state, correctness, source integrity, total tokens including retries, elapsed time and peak memory. Use unknown for unavailable metrics. See section 6 of ../docs/project-requirements.md.
