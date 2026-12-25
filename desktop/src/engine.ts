@@ -30,6 +30,20 @@ export interface CommandRequest {
   chooses_tests: boolean;
 }
 
+export type TunnelKind = "tailscale" | "cloudflare" | "own";
+
+export interface Browser {
+  status: "off" | "starting" | "on" | "failed";
+  kind: TunnelKind | "";
+  address: string;
+  problem: string;
+  installed: Record<string, boolean>;
+  install_commands: Record<string, string>;
+  own_port: number;
+  pairing: { code: string; expires: number } | null;
+  websites: { id: string; title: string; since: string; last_used: string | null; folders: string[] }[];
+}
+
 export interface AppState {
   apps: AiApp[];
   folders: Folder[];
@@ -37,6 +51,7 @@ export interface AppState {
   always: CommandRequest[];
   export_folder: string;
   recording: boolean;
+  browser: Browser;
 }
 
 export type RunStatus = "running" | "completed" | "failed" | "timed_out" | "cancelled" | "interrupted";
@@ -131,6 +146,13 @@ export const engine = {
   setRecording: (on: boolean) => ask("set_recording", { on }),
   clearUsage: () => ask("clear_usage"),
   setExportFolder: (folder: string) => ask("set_export_folder", { folder }),
+  browserOn: (kind: TunnelKind, address: string) => ask("browser_on", { kind, address }),
+  browserOff: () => ask("browser_off"),
+  pair: (folders: string[]) => ask("pair", { folders }),
+  cancelPairing: () => ask("cancel_pairing"),
+  setWebsiteFolder: (website: string, folder: string, on: boolean) =>
+    ask("set_website_folder", { website, folder, on }),
+  disconnectWebsite: (website: string) => ask("disconnect_website", { website }),
   check: () => ask<{ checks: Check[] }>("check"),
 };
 

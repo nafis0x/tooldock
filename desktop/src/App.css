@@ -158,6 +158,20 @@ path.sent { fill: var(--chart-sent); } path.saved { fill: var(--chart-saved); }
 .numbers thead th { color: var(--soft-ink); font-size: 0.87rem; }
 .fine { max-width: 70ch; color: var(--soft-ink); font-size: 0.9rem; }
 
+/* Websites */
+.tunnel, .panel { display: grid; gap: 1.1rem; }
+.panel { padding: 1.15rem; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+.tunnel .choice { align-items: flex-start; }
+.tunnel .choice input { margin-top: 0.2rem; }
+.tunnel .choice span { color: var(--soft-ink); }
+.tunnel .choice strong { color: var(--ink); }
+.field { display: grid; gap: 0.4rem; max-width: 28rem; font-weight: 600; }
+.field input { padding: 0.5rem 0.75rem; border: 1px solid var(--soft-ink); border-radius: 8px; background: var(--panel); font-weight: 400; }
+.steps { display: grid; gap: 1.1rem; margin: 0; padding-left: 1.4rem; }
+.steps li > * + * { margin-top: 0.5rem; }
+.steps code, .notice code { overflow-wrap: anywhere; user-select: text; }
+.code { font: 700 2rem/1.2 "Cascadia Mono", Consolas, ui-monospace, monospace; letter-spacing: 0.08em; }
+
 /* First start */
 .welcome { display: grid; grid-template-columns: minmax(15rem, 2fr) 3fr; height: 100vh; }
 .welcome aside { display: flex; flex-direction: column; gap: 1.5rem; padding: 2.5rem 2rem; background: var(--side); color: var(--side-ink); overflow-y: auto; }
@@ -173,7 +187,7 @@ legend { padding: 0 0 0.5rem; font-size: 1.05rem; font-weight: 600; }
 fieldset p { color: var(--soft-ink); }
 .choice { display: flex; align-items: center; gap: 0.7rem; padding: 0.6rem 0.8rem; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); cursor: pointer; }
 .choice:has(:checked) { border-color: var(--main); }
-.choice input { width: 1.1rem; height: 1.1rem; }
+.choice input { flex: none; width: 1.1rem; height: 1.1rem; }
 .picked { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
 
 @media (max-width: 860px) {

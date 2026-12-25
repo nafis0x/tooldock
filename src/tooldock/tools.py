@@ -23,6 +23,11 @@ from tooldock.usage.record import UsageRecorder
 
 EXPORT_FOLDER_SETTING = "export_folder"
 TOOLS = {tool.name: tool for tool in (*DOCUMENT_TOOLS, *TERMINAL_TOOLS)}
+# Websites can only read. Exports and commands are left out.
+WEBSITE_TOOLS = {
+    name: TOOLS[name]
+    for name in ("workspace_list", "document_outline", "document_search", "document_read_section")
+}
 
 
 def export_folder(database: Database) -> Path:
@@ -48,6 +53,7 @@ class ToolBox:
         self.runs = RunStore(database)
         self.runner = CommandRunner(self.runs)
         self.from_terminal = from_terminal
+        self.tools = TOOLS
 
     def close(self) -> None:
         """Stop commands that are still running when the AI app disconnects."""
@@ -63,7 +69,9 @@ class ToolBox:
                     ACCESS_DENIED, "This AI app is not connected. The user can run: tooldock setup"
                 )
             self._start_recording(connection["app"])
-            tool = TOOLS.get(name)
+            if connection["website"]:
+                self.tools = WEBSITE_TOOLS
+            tool = self.tools.get(name)
             if tool is None:
                 raise ToolDockError(INVALID_INPUT, f"Unknown tool: {name}")
             result = tool.run(self, tool.arguments.model_validate(arguments))
@@ -94,9 +102,13 @@ class ToolBox:
         except ToolDockError:
             return
         if connection is not None:
+            if connection["website"]:
+                self.tools = WEBSITE_TOOLS
             self._start_recording(connection["app"])
         if self._recorder is not None:
-            text = "".join(t.name + t.description + to_json(t.schema()) for t in TOOLS.values())
+            text = "".join(
+                t.name + t.description + to_json(t.schema()) for t in self.tools.values()
+            )
             self._recorder.record("tool_instructions", estimate_tokens(text))
 
     def export_folder(self) -> Path:

@@ -191,3 +191,37 @@ def test_disconnect_all(window, docs, capsys):
         window.data("connect", app=app)
     assert main(["disconnect-all"]) == 0
     assert all(APPS[app].entry() is None for app in ("gemini-cli", "vscode", "codex"))
+
+
+def test_websites_from_the_window(window, docs, manager, monkeypatch):
+    from tooldock.browser import tunnels
+
+    monkeypatch.setattr(
+        tunnels.CloudflareTunnel, "start", lambda self: "https://calm-river.trycloudflare.com"
+    )
+    monkeypatch.setattr(tunnels.CloudflareTunnel, "is_running", lambda self: True)
+    assert window.data("state")["browser"]["status"] == "off"
+    assert not window.ask("pair", folders=[str(docs)])["ok"]
+    assert not window.ask("browser_on", kind="own", address="http://x")["ok"]
+    window.data("browser_on", kind="cloudflare")
+    deadline = time.monotonic() + 15
+    while window.data("state")["browser"]["status"] == "starting" and time.monotonic() < deadline:
+        time.sleep(0.05)
+    browser = window.data("state")["browser"]
+    assert browser["address"] == "https://calm-river.trycloudflare.com/mcp", browser
+    code = window.data("pair", folders=[str(docs)])["code"]
+    assert window.data("state")["browser"]["pairing"]["code"] == code
+    window.data("cancel_pairing")
+    assert window.data("state")["browser"]["pairing"] is None
+    manager.database.add_connection("web-1", "claude-web", website=True)
+    window.data("set_website_folder", website="web-1", folder=str(docs), on=True)
+    state = window.data("state")
+    assert state["browser"]["websites"][0]["folders"] == [str(docs)] and state["folders"] == []
+    assert not window.ask("set_website_folder", website="web-1", folder=docs.anchor, on=True)["ok"]
+    assert not window.ask("disconnect_website", website="claude-code-1")["ok"]
+    window.data("disconnect_website", website="web-1")
+    window.data("browser_off")
+    assert (
+        window.data("state")["browser"] | {"websites": [], "status": "off"}
+        == window.data("state")["browser"]
+    )

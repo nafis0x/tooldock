@@ -207,6 +207,15 @@ ToolDock/
     document_tools.py   the document tools
     terminal_tools.py   the command and test tools
     desktop.py          answers the desktop app window
+    browser/            lets websites read chosen folders (task 7)
+      access.py         turns it on and off, and watches the tunnel
+      tunnels.py        starts Tailscale, Cloudflare or the user's own tunnel
+      server.py         the local web server behind the tunnel
+      limits.py         refuses wrong, large or too many requests
+      signin.py         signs websites in and checks their tokens
+      pairing.py        the codes that prove it is really the user
+      page.py           the page where the user types the code
+      console.py        browser access from the command line
     errors.py           all error codes and messages
     tokens.py           estimates token counts
     permissions/
@@ -241,6 +250,7 @@ ToolDock/
       database.py       settings and permissions
       cache.py          saved document indexes
       runs.py           commands that were run
+      websites.py       which websites signed in
     system/
       processes.py      memory limits and stopping helpers
       paths.py          where files are kept
@@ -521,21 +531,22 @@ Known limits: on Linux and macOS, a command can keep running if ToolDock itself 
 | Tunnel set up by the user | Harder | No hosting for the project. The tunnel provider may be able to see traffic |
 | Relay hosted by ToolDock | Easiest | Continuing cost and security duty. The relay can see returned excerpts unless designed otherwise |
 
-Recommendation: use a tunnel for a small beta. Build a hosted relay only if people use it and funding covers it.
+Decided on 26 December 2026: use a tunnel for the beta. Build a hosted relay only if people use it and funding covers it. See the [security design](../specs/2026-12-26-browser-connection-design.md).
 
-**User steps:** turn on browser access, choose folders, copy the address into the website, then sign in and confirm on the computer.
+**User steps:** choose a tunnel and turn on browser access, choose folders, copy the address into the website, then type the pairing code on the page it opens.
 
 **Steps**
-- [ ] Write and review the security design, covering login, pairing, expiry, rate limits, stored data and cost.
-- [ ] Implement OAuth sign-in that works with the clients being tested.
-- [ ] Expose only the read-only document tools.
+- [x] Write the security design, covering login, pairing, expiry, rate limits, stored data and cost.
+- [x] Implement OAuth sign-in following the documentation of Claude and ChatGPT. Tested with a pretend website, also through a real Cloudflare tunnel.
+- [x] Expose only the read-only document tools.
+- [ ] Test Tailscale Funnel, which is recommended but not tried for real yet.
 - [ ] Test Claude first, then ChatGPT, then Gemini where the account and region allow it.
 - [ ] Get an independent security review before public release.
 
 | Edge case | Expected |
 |---|---|
 | Computer off, asleep or offline | Clear offline message. Nothing is queued for later |
-| Connection drops during a search | Clean failure. Reconnect automatically |
+| Connection drops during a search | Clean failure. The tunnel program reconnects. If it ends, ToolDock says so |
 | Address leaked or guessed | Useless without sign-in |
 | Pairing code reused, expired or guessed repeatedly | Rejected and limited |
 | Session expired or revoked | Denied on the next call |

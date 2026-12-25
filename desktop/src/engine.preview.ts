@@ -29,6 +29,11 @@ const state: AppState = {
   ],
   export_folder: "C:\\Users\\you\\ToolDock Exports",
   recording: true,
+  browser: {
+    status: "off", kind: "", address: "", problem: "", installed: { tailscale: false, cloudflare: true },
+    install_commands: { tailscale: "winget install --id Tailscale.Tailscale" }, own_port: 47823, pairing: null,
+    websites: empty ? [] : [{ id: "web-1", title: "Claude on the web", since: "2026-12-20T10:00:00+00:00", last_used: null, folders: ["D:\\Projects\\shop"] }],
+  },
 };
 
 const now = Date.now() / 1000;
@@ -105,6 +110,16 @@ const actions: Record<string, (args: any) => unknown> = {
   set_recording: ({ on }) => ((state.recording = on), {}),
   clear_usage: () => ({}),
   set_export_folder: ({ folder }) => ((state.export_folder = folder), {}),
+  browser_on: ({ kind }) => (Object.assign(state.browser, { status: "on", kind, address: "https://home.tail1234.ts.net/mcp" }), {}),
+  browser_off: () => (Object.assign(state.browser, { status: "off", pairing: null }), {}),
+  pair: () => ((state.browser.pairing = { code: "K7QM-4XWP", expires: Date.now() / 1000 + 600 }), {}),
+  cancel_pairing: () => ((state.browser.pairing = null), {}),
+  set_website_folder: ({ folder, on }) => {
+    const site = state.browser.websites[0];
+    site.folders = site.folders.filter((item) => item !== folder).concat(on ? [folder] : []);
+    return {};
+  },
+  disconnect_website: () => ((state.browser.websites = []), {}),
   check: () => ({ checks: [{ good: true, text: "Settings can be read", fix: "" }, { good: false, text: "VS Code settings: it points to a ToolDock that no longer exists", fix: "tooldock connect vscode" }] }),
 };
 

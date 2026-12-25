@@ -11,4 +11,5 @@ APPS: dict[str, App] = {
     app.name: app for app in (ClaudeCode(), ClaudeDesktop(), VsCode(), GeminiCli(), Codex())
 }
 COMMAND_LINE = "command-line"
-TITLES = {name: app.title for name, app in APPS.items()} | {COMMAND_LINE: "Command line"}
+WEBSITES = {"claude-web": "Claude on the web", "chatgpt-web": "ChatGPT", "gemini-web": "Gemini"}
+TITLES = {name: app.title for name, app in APPS.items()} | {COMMAND_LINE: "Command line"} | WEBSITES

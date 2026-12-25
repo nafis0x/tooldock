@@ -1,5 +1,6 @@
 """Answers the desktop window. It reads one JSON request per line and writes one answer per line."""
 
+import contextlib
 import json
 import os
 import sqlite3
@@ -12,6 +13,8 @@ from pathlib import Path
 
 from pydantic import ConfigDict, TypeAdapter, ValidationError, validate_call
 
+from tooldock.browser.access import OWN_PORT, BrowserAccess
+from tooldock.browser.tunnels import INSTALL, installed
 from tooldock.connect.apps import APPS, COMMAND_LINE, TITLES
 from tooldock.connect.doctor import check_setup, entry_problem
 from tooldock.connect.manage import Manager
@@ -28,6 +31,7 @@ from tooldock.usage.record import RECORDING_SETTING
 from tooldock.usage.report import usage_report
 
 CHECK_SECONDS = 0.5
+TUNNEL_SETTING = "browser_tunnel"  # The tunnel to start again when ToolDock opens.
 LOG_LINES = 500
 STRICT = ConfigDict(strict=True)
 
@@ -35,8 +39,9 @@ STRICT = ConfigDict(strict=True)
 class DesktopActions:
     """Everything the window can ask for. Only the methods in `allowed` can be called."""
 
-    def __init__(self, manager: Manager):
+    def __init__(self, manager: Manager, on_change: Callable[[], None] = lambda: None):
         self.manager = manager
+        self.browser = BrowserAccess(manager, on_change)
         self.runs = RunStore(manager.database)
         self.allowed: dict[str, Callable] = {
             action.__name__: validate_call(config=STRICT)(action)
@@ -44,7 +49,8 @@ class DesktopActions:
                 self.state, self.connect, self.disconnect, self.allow, self.revoke, self.set_access,
                 self.answer, self.forget, self.recent_runs, self.run_log, self.stop_run,
                 self.delete_run, self.clear_runs, self.usage, self.set_recording, self.clear_usage,
-                self.set_export_folder, self.check,
+                self.set_export_folder, self.check, self.browser_on, self.browser_off, self.pair,
+                self.cancel_pairing, self.set_website_folder, self.disconnect_website,
             )
         }  # fmt: skip
 
@@ -75,6 +81,32 @@ class DesktopActions:
             "always": [_question(item) for item in self.manager.commands.always()],
             "export_folder": str(export_folder(self.manager.database)),
             "recording": self.manager.database.setting(RECORDING_SETTING) != "off",
+            "browser": self._browser(last_used),
+        }
+
+    def _browser(self, last_used: dict[str, str]) -> dict:
+        pairing = self.browser.desk.current()
+        return {
+            "status": self.browser.status,
+            "kind": self.browser.kind,
+            "address": f"{self.browser.address}/mcp" if self.browser.address else "",
+            "problem": self.browser.problem,
+            "installed": installed(),
+            "install_commands": INSTALL if sys.platform == "win32" else {},
+            "own_port": OWN_PORT,
+            "pairing": {"code": pairing.shown, "expires": pairing.expires} if pairing else None,
+            "websites": [
+                {
+                    "id": row["id"],
+                    "title": TITLES.get(row["app"], row["app"]),
+                    "since": row["created_at"],
+                    "last_used": last_used.get(row["app"]),
+                    "folders": [
+                        str(folder.path) for folder in self.manager.permissions.folders(row["id"])
+                    ],
+                }
+                for row in self.manager.database.websites()
+            ],
         }
 
     def _folders(self, connections: dict[str, dict]) -> list[dict]:
@@ -142,6 +174,46 @@ class DesktopActions:
                 self.manager.stop_commands(folder, app)
         else:
             self.manager.revoke(folder, app)
+        return {}
+
+    # Websites
+
+    def browser_on(self, kind: str, address: str = "") -> dict:
+        self.browser.turn_on(kind, address)
+        # A quick tunnel gets a new address each time, so starting it again would not help anyone.
+        keep = "" if kind == "cloudflare" else json.dumps([kind, address])
+        self.manager.database.save_setting(TUNNEL_SETTING, keep)
+        return {}
+
+    def browser_off(self) -> dict:
+        self.manager.database.save_setting(TUNNEL_SETTING, "")
+        self.browser.turn_off()
+        return {}
+
+    def start_saved_tunnel(self) -> None:
+        """Turn browser access on again if the user left it on."""
+        saved = self.manager.database.setting(TUNNEL_SETTING)
+        if saved:
+            self.browser.turn_on(*json.loads(saved))
+
+    def pair(self, folders: list[str]) -> dict:
+        return {"code": self.browser.pair(folders).shown}
+
+    def cancel_pairing(self) -> dict:
+        self.browser.desk.cancel()
+        return {}
+
+    def set_website_folder(self, website: str, folder: str, on: bool) -> dict:
+        if not on:
+            self.manager.revoke_website(website, folder)
+        elif is_broad(Path(folder)):
+            raise ToolDockError(INVALID_INPUT, "Websites cannot get a whole drive or home folder.")
+        else:
+            self.manager.allow_website(website, folder)
+        return {}
+
+    def disconnect_website(self, website: str) -> dict:
+        self.manager.disconnect_website(website)
         return {}
 
     # Commands
@@ -303,14 +375,28 @@ def run_desktop_worker() -> None:
             output.flush()
 
     manager = Manager()
-    actions = DesktopActions(manager)
+
+    def tell_window() -> None:
+        with contextlib.suppress(ToolDockError):
+            send({"event": "changed", "waiting": waiting_commands(manager)})
+
+    actions = DesktopActions(manager, tell_window)
+    threading.Thread(target=_start_saved_tunnel, args=(actions,), daemon=True).start()
     threading.Thread(target=_report_changes, args=(manager, send), daemon=True).start()
     for raw in sys.stdin.buffer:
         line = raw.decode("utf-8", "replace")
         threading.Thread(
             target=lambda text=line: send(answer_request(actions, text)), daemon=True
         ).start()
+    actions.browser.turn_off()
     os._exit(0)
+
+
+def _start_saved_tunnel(actions: DesktopActions) -> None:
+    try:
+        actions.start_saved_tunnel()
+    except (ToolDockError, ValueError, TypeError) as error:
+        log_error("saved tunnel", error)
 
 
 def _report_changes(manager: Manager, send: Callable[[dict], None]) -> None:

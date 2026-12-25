@@ -4,7 +4,7 @@
 
 ToolDock runs on your computer and connects to AI apps such as Claude Code. You choose a folder. Your AI can then find answers in your documents, with page numbers, and run the commands you approve.
 
-> **Early development.** Version 0.3 is tested mainly on Windows. The core tests also pass on Mac and Linux. There is no download yet, so build it from this repository. It is not on PyPI yet.
+> **Early development.** Version 0.4 is tested mainly on Windows. Version 0.3 also passed its tests and builds on Mac and Linux. There is no download yet, so build it from this repository. It is not on PyPI yet.
 
 ## What it does
 
@@ -37,7 +37,8 @@ Setup finds your AI apps, connects them and asks for a folder. Then restart your
 |---|---|
 | Claude Code | Accepts the connection. Real use is still being tested |
 | Gemini CLI, VS Code, Codex, Claude Desktop | Settings are written and tested. Not tried in the real apps yet |
-| Claude, ChatGPT and Gemini in the browser | Planned |
+| Claude and ChatGPT in the browser | Sign-in follows their documentation. Not tried on the real websites yet |
+| Gemini in the browser | Experimental. Google limits custom apps to some users |
 
 ## Desktop app
 
@@ -65,6 +66,28 @@ tooldock approve --watch
 
 Keep the second command open while you work. It shows each new command and lets you allow it once, always or never. Long commands continue in the background.
 
+## Use it from a website
+
+Claude, ChatGPT or Gemini in the browser can read folders you choose while ToolDock is open. They can never run commands or change files.
+
+Websites reach your computer through a tunnel, which you install yourself:
+
+| Tunnel | Good to know |
+|---|---|
+| [Tailscale](https://tailscale.com/download) (recommended) | Keeps the same address, and Tailscale cannot read your documents. Needs a free account |
+| [Cloudflare quick tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) | Needs no account, but the address changes each time. Cloudflare could technically read what is sent |
+| Your own | Any https address that forwards to `http://127.0.0.1:47823` |
+
+In the desktop app, open **Websites** and follow the steps. In a terminal:
+
+~~~powershell
+tooldock browser D:\Reports --tunnel tailscale
+~~~
+
+Add the address it shows as a custom connector on the website. The website then opens a ToolDock page, where you type the pairing code. Never give that code to anyone.
+
+This part has not had an independent security review yet. The [security design](docs/superpowers/specs/2026-12-26-browser-connection-design.md) explains how it is protected.
+
 ## Commands
 
 | Command | What it does |
@@ -75,6 +98,7 @@ Keep the second command open while you work. It shows each new command and lets 
 | `tooldock allow-commands FOLDER` / `stop-commands FOLDER` | Turn AI commands on or off in a folder |
 | `tooldock approve` | Answer waiting requests. Add `--watch` to stay open |
 | `tooldock runs` | Show recent commands. Add a run ID for its log, or `--clear` |
+| `tooldock browser FOLDER` | Let a website read a folder while this runs |
 | `tooldock status` | Show apps and folders |
 | `tooldock stats` | Show usage. Add `--day`, `--month` or `--year` |
 | `tooldock export-folder FOLDER` | Choose where Markdown exports are saved |

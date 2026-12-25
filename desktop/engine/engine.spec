@@ -4,7 +4,7 @@ from PyInstaller.utils.hooks import collect_data_files, copy_metadata
 analysis = Analysis(
     ["engine.py"],
     datas=collect_data_files("magika") + copy_metadata("tooldock"),
-    hiddenimports=["markitdown", "pypdfium2", "openpyxl", "mammoth", "pptx"],
+    hiddenimports=["markitdown", "pypdfium2", "openpyxl", "mammoth", "pptx", "uvicorn.protocols.http.h11_impl", "uvicorn.lifespan.on"],
     excludes=["tkinter", "pytest", "fontTools", "fpdf", "docx", "PyInstaller", "setuptools", "IPython"],
 )
 program = EXE(

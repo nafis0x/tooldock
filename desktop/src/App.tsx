@@ -6,6 +6,7 @@ import { Approvals } from "./screens/Approvals";
 import { Folders } from "./screens/Folders";
 import { Savings } from "./screens/Savings";
 import { Settings } from "./screens/Settings";
+import { Websites } from "./screens/Websites";
 import { Welcome } from "./screens/Welcome";
 import { Button, Icon, type IconName, Notice } from "./ui";
 
@@ -16,6 +17,7 @@ export interface ScreenProps {
 
 const SCREENS: { name: string; icon: IconName; view: (props: ScreenProps) => ReactNode }[] = [
   { name: "AI apps", icon: "apps", view: Apps },
+  { name: "Websites", icon: "website", view: Websites },
   { name: "Folders", icon: "folder", view: Folders },
   { name: "Approvals", icon: "approve", view: Approvals },
   { name: "Activity", icon: "activity", view: Activity },

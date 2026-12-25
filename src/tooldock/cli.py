@@ -96,6 +96,12 @@ def _parser() -> argparse.ArgumentParser:
     call.add_argument("tool")
     call.add_argument("arguments", nargs="?", default="{}", help="JSON, or - to read it from stdin")
     add("disconnect-all", _disconnect_all, "Remove ToolDock from every AI app")
+    browser = add("browser", _browser, "Let an AI website read chosen folders while this runs")
+    browser.add_argument("folder", nargs="+", help="folders the website can read")
+    browser.add_argument(
+        "--tunnel", choices=["tailscale", "cloudflare", "own"], default="tailscale"
+    )
+    browser.add_argument("--address", default="", help="your own https address, with --tunnel own")
     commands.add_parser("serve", help="Used by AI apps").add_argument("--connection", required=True)
     return parser
 
@@ -137,8 +143,16 @@ def _disconnect_all(options) -> int:
         for row in manager.database.connections()
         if row["app"] in _apps()
     ]
+    for row in manager.database.websites():
+        manager.disconnect_website(row["id"])
     print("\n".join(note for note in notes if note) or "ToolDock was removed from your AI apps.")
     return 1 if any(notes) else 0
+
+
+def _browser(options) -> int:
+    from tooldock.browser.console import run_browser_access
+
+    return run_browser_access(_manager(), options.folder, options.tunnel, options.address)
 
 
 def _apps() -> dict:

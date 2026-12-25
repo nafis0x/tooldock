@@ -44,6 +44,9 @@ class CommandPermissions:
 
     def turn_on(self, connection_id: str, folder_id: str) -> None:
         """Let an app ask to run commands in a folder it can already read."""
+        connection = self.database.connection(connection_id)
+        if connection is None or connection["website"]:
+            raise ToolDockError(ACCESS_DENIED, "Websites can never run commands.")
         with self.database.open() as db:
             db.execute(
                 "INSERT OR IGNORE INTO command_folders VALUES (?, ?)", (connection_id, folder_id)

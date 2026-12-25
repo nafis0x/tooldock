@@ -73,6 +73,23 @@ CREATE TABLE runs (
     result TEXT NOT NULL DEFAULT '{}'
 );
 """,
+    """
+ALTER TABLE connections ADD COLUMN website INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE website_clients (
+    id TEXT PRIMARY KEY,
+    info TEXT NOT NULL,
+    created REAL NOT NULL
+);
+CREATE TABLE website_tokens (
+    hash TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    connection_id TEXT NOT NULL REFERENCES connections(id),
+    client_id TEXT NOT NULL REFERENCES website_clients(id) ON DELETE CASCADE,
+    resource TEXT NOT NULL,
+    expires REAL NOT NULL,
+    used REAL
+);
+""",
 )
 SCHEMA_VERSION = len(UPGRADES)
 
@@ -129,16 +146,27 @@ class Database:
 
     # AI app connections
 
-    def add_connection(self, connection_id: str, app: str) -> None:
+    def add_connection(self, connection_id: str, app: str, *, website: bool = False) -> None:
         with self.open() as db:
             db.execute(
-                "INSERT INTO connections (id, app, created_at) VALUES (?, ?, ?)",
-                (connection_id, app, now()),
+                "INSERT INTO connections (id, app, created_at, website) VALUES (?, ?, ?, ?)",
+                (connection_id, app, now(), website),
             )
 
     def connections(self) -> list[dict]:
+        """Return apps on this computer. Websites are separate, so they never share permissions."""
+        return self._connections(website=False)
+
+    def websites(self) -> list[dict]:
+        return self._connections(website=True)
+
+    def _connections(self, *, website: bool) -> list[dict]:
         with self.open() as db:
-            rows = db.execute("SELECT * FROM connections WHERE removed_at IS NULL ORDER BY app")
+            rows = db.execute(
+                "SELECT * FROM connections WHERE removed_at IS NULL AND website = ? "
+                "ORDER BY app, created_at",
+                (website,),
+            )
             return [dict(row) for row in rows]
 
     def connection(self, connection_id: str) -> dict | None:
@@ -151,6 +179,7 @@ class Database:
     def remove_connection(self, connection_id: str) -> None:
         with self.open() as db:
             db.execute("DELETE FROM grants WHERE connection_id = ?", (connection_id,))
+            db.execute("DELETE FROM website_tokens WHERE connection_id = ?", (connection_id,))
             db.execute("UPDATE connections SET removed_at = ? WHERE id = ?", (now(), connection_id))
 
     # Folder permissions

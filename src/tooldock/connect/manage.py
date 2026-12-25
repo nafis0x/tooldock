@@ -88,11 +88,30 @@ class Manager:
         """Remove folder access and return the apps that lost it."""
         lost = [
             row["app"]
-            for row in self.database.connections()
+            for row in self.database.connections() + self.database.websites()
             if app_name in (None, row["app"]) and self.permissions.revoke(row["id"], folder)
         ]
         self._delete_unused_indexes()
         return lost
+
+    def allow_website(self, connection_id: str, folder: str | Path) -> None:
+        """Let one website read a folder. Local apps are not affected."""
+        self._check_website(connection_id)
+        self.permissions.allow(connection_id, folder)
+
+    def revoke_website(self, connection_id: str, folder: str | Path) -> None:
+        self._check_website(connection_id)
+        self.permissions.revoke(connection_id, folder)
+        self._delete_unused_indexes()
+
+    def disconnect_website(self, connection_id: str) -> None:
+        self._check_website(connection_id)
+        self.database.remove_connection(connection_id)
+        self._delete_unused_indexes()
+
+    def _check_website(self, connection_id: str) -> None:
+        if connection_id not in {row["id"] for row in self.database.websites()}:
+            raise ToolDockError(INVALID_INPUT, "This website is not connected.")
 
     def allow_commands(self, folder: str | Path, app_name: str | None = None) -> list[str]:
         """Let apps that can read a folder ask to run commands there."""

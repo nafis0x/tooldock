@@ -2,6 +2,7 @@
 
 import os
 import sys
+from collections.abc import Callable
 from importlib.metadata import version
 from io import TextIOWrapper
 
@@ -32,22 +33,34 @@ def serve(connection_id: str) -> None:
     os._exit(0)
 
 
-def build_server(box: tools.ToolBox) -> Server:
-    server = Server("tooldock", version=version("tooldock"), instructions=INSTRUCTIONS)
+def build_server(
+    find_box: Callable[[Server], tools.ToolBox], offered: dict, instructions: str = INSTRUCTIONS
+) -> Server:
+    """Build a server that offers some tools. find_box returns the tools of whoever is asking."""
+    server = Server("tooldock", version=version("tooldock"), instructions=instructions)
 
     @server.list_tools()
     async def list_tools() -> list[types.Tool]:
-        await anyio.to_thread.run_sync(box.tools_were_listed)
         return [
             types.Tool(name=t.name, description=t.description, inputSchema=t.schema())
-            for t in tools.TOOLS.values()
+            for t in offered.values()
         ]
+
+    answer_list = server.request_handlers[types.ListToolsRequest]
+
+    async def count_and_answer(request: types.ListToolsRequest | None) -> types.ServerResult:
+        # The library also calls this for itself, without a request. Then nothing is sent.
+        if request is not None:
+            await anyio.to_thread.run_sync(find_box(server).tools_were_listed)
+        return await answer_list(request)
+
+    server.request_handlers[types.ListToolsRequest] = count_and_answer
 
     # ToolDock checks the inputs itself, so the errors match the command line.
     @server.call_tool(validate_input=False)
     async def call_tool(name: str, arguments: dict) -> types.CallToolResult:
         response = await anyio.to_thread.run_sync(
-            box.call, name, arguments or {}, abandon_on_cancel=True
+            find_box(server).call, name, arguments or {}, abandon_on_cancel=True
         )
         text = types.TextContent(type="text", text=tools.to_json(response))
         return types.CallToolResult(content=[text], isError=not response["ok"])
@@ -56,7 +69,7 @@ def build_server(box: tools.ToolBox) -> Server:
 
 
 async def _serve(box: tools.ToolBox) -> None:
-    server = build_server(box)
+    server = build_server(lambda _: box, tools.TOOLS)
     # Only protocol messages may reach stdout. Send any stray print to stderr instead.
     protocol = os.dup(sys.stdout.fileno())
     elsewhere = sys.stderr.fileno() if sys.stderr else os.open(os.devnull, os.O_WRONLY)
