@@ -16,4 +16,4 @@ What it does not show: how an AI chooses its searches, and if it understands the
 - Use synthetic or public files only, the same questions, and the same version of the AI app.
 - Write down if the answer was correct, all tokens including repeated tries, and the time. Write "unknown" for anything you cannot measure.
 
-See section 6 of the [requirements](../docs/project-requirements.md) and the [validation plan](../docs/superpowers/plans/2026-12-19-validation.md).
+See section 6 of the [requirements](../docs/project/requirements.md) and the [validation plan](../docs/project/validation-plan.md).

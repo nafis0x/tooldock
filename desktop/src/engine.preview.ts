@@ -2,6 +2,8 @@
 // The desktop app never uses this file.
 import type { AppState, Run } from "./engine";
 
+// Add ?pictures for the pictures in the README: the same data, but without problems.
+const pictures = new URLSearchParams(location.search).has("pictures");
 const empty = new URLSearchParams(location.search).has("empty");
 const app = (name: string, title: string, connected: boolean, more = {}) => ({
   name, title, connected, installed: true, problem: null, last_used: connected ? today() : null, opened: connected,
@@ -15,17 +17,17 @@ const state: AppState = {
   apps: [
     app("claude-code", "Claude Code", !empty),
     app("claude-desktop", "Claude Desktop", false, { installed: false }),
-    app("vscode", "VS Code chat", !empty, { problem: empty ? null : "it points to a ToolDock that no longer exists" }),
+    app("vscode", "VS Code chat", !empty, { problem: empty || pictures ? null : "it points to a ToolDock that no longer exists" }),
     app("gemini-cli", "Gemini CLI", false),
-    app("codex", "Codex", !empty, { opened: false, last_used: null, month: null }),
+    app("codex", "Codex", !empty, pictures ? {} : { opened: false, last_used: null, month: null }),
   ],
   folders: empty ? [] : [
     { path: "D:\\Projects\\shop", name: "shop", reachable: true, readers: ["claude-code", "vscode"], runners: ["claude-code"] },
-    { path: "E:\\Archive\\Annual reports", name: "Annual reports", reachable: false, readers: ["claude-code"], runners: [] },
+    { path: "E:\\Archive\\Annual reports", name: "Annual reports", reachable: pictures, readers: ["claude-code"], runners: [] },
   ],
-  version: "0.6.0",
+  version: "0.8.0",
   waiting: empty || !new URLSearchParams(location.search).has("ask") ? [] : [
-    { id: 1, app: "Codex", command: 'npm test -- --reporter=verbose --with-a-very-long-option=that-should-wrap-inside-the-box-and-never-be-hidden', folder: "D:\\Projects\\shop", subfolder: "api" },
+    { id: 1, app: "Codex", command: pictures ? 'npm test' : 'npm test -- --reporter=verbose --with-a-very-long-option=that-should-wrap-inside-the-box-and-never-be-hidden', folder: "D:\\Projects\\shop", subfolder: "api" },
   ],
   price: { model: "Claude Sonnet 5.6", dollars: 2 },
   models: { "Claude Sonnet 5.6": 2, "Claude Opus 5.6": 4, "Claude Haiku 5.5": 0.1 },
@@ -44,7 +46,7 @@ const run = (id: string, command: string, status: Run["status"], ago: number, mo
 });
 let runs: Run[] = empty ? [] : [
   run("run-1", "npm run dev", "running", 60, { seconds: null, exit_code: null }),
-  run("run-2", "npm test", "failed", 300, { tests: { outcome: "failed", total: 214, passed: 211, failed: 3, skipped: 0, since_last_run: { fixed: 2, new_failures: 1, still_failing: 2 } } }),
+  run("run-2", "npm test", "failed", 300, { tests: { outcome: "failed", total: 214, passed: 196, failed: 18, skipped: 0, since_last_run: { fixed: 2, new_failures: 1, still_failing: 17 } } }),
   run("run-6", "Searched a document", "document", 900, { seconds: null, exit_code: null, full_tokens: 10723, sent_tokens: 164 }),
   run("run-7", "npm publish", "blocked", 1500, { seconds: null, exit_code: null, full_tokens: null, sent_tokens: null }),
   run("run-3", "npm run build", "completed", 4000, { seconds: 38.5, full_tokens: 177, sent_tokens: 160 }),

@@ -1,6 +1,6 @@
 # Browser connection security design
 
-For task 7 of the [plan](../plans/2026-12-19-foundation.md). Written on 26 December 2026 before the code.
+For task 7 of the [plan](plan.md). Written on 26 December 2026 before the code.
 
 ## Goal
 

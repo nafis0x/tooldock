@@ -2,13 +2,11 @@
 
 Revised 25 December 2026 to follow the first release order.
 
-> **For agentic workers:** Use superpowers:executing-plans or superpowers:subagent-driven-development task by task.
-
 **Goal:** Measure whether ToolDock saves tokens without reducing answer quality.
 
 **Architecture:** Use deterministic synthetic inputs with known answers. Capture baseline and ToolDock runs per client.
 **Tech Stack:** Python 3.12, pytest and MCP.
-**Spec:** [Contracts](../specs/local-tools.md) and [requirements §6](../../project-requirements.md)
+**Spec:** [Contracts](local-tools.md) and [requirements §6](requirements.md)
 
 Run this plan in the test stage, after a version is built.
 

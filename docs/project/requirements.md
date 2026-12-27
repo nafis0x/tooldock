@@ -237,7 +237,7 @@ Proposed quality checks include correct expected results on supported fixtures, 
 
 ## 7. Release planning during implementation
 
-The first release follows this order. The [foundation plan](superpowers/plans/2026-12-19-foundation.md) has the tasks.
+The first release follows this order. The [foundation plan](plan.md) has the tasks.
 
 | Step | Deliverable | Feature IDs |
 |---|---|---|
