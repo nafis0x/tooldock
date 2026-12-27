@@ -3,57 +3,26 @@
 This code runs in a separate helper process. See worker.py.
 """
 
-import csv
 import io
 import re
 import unicodedata
 import zipfile
 from collections import Counter
 from collections.abc import Iterator
-from dataclasses import dataclass, field
 from itertools import pairwise
 
+from tooldock.documents.office import read_slides, read_word
+from tooldock.documents.parts import Bookmarks, Part, Total, decode, tidy
+from tooldock.documents.sheets import read_csv, read_excel, show_value, table_part
 from tooldock.documents.tables import find_grids
 from tooldock.errors import RESOURCE_LIMIT, UNSUPPORTED_FORMAT, ToolDockError
 
 MAX_PAGES = 2000
-MAX_TABLE_ROWS = 5000
-MAX_TABLE_COLUMNS = 200
 MAX_UNPACKED_BYTES = 500 * 1024 * 1024
 OFFICE_FOLDERS = {".docx": "word/", ".xlsx": "xl/", ".pptx": "ppt/"}
-IMAGE_TAG = re.compile(r"!\[([^\]]*)\]\([^)]*\)")
 # PDFium marks a dash at the end of a line with one of these characters.
 LINE_END_DASH = re.compile("[\u00ad\u0002\ufffe](\r?\n)?")
 LINE_END_NUMBER_DASH = re.compile("(?<=\\d)[\u0002\ufffe](\r?\n)?(?=\\d)")
-SLIDE_MARK = re.compile(r"<!-- Slide number: (\d+) -->\n?")
-
-
-@dataclass
-class Part:
-    """One page, slide, sheet or whole text."""
-
-    number: int
-    text: str
-    title: str = ""
-    state: str = "ok"  # ok, blank or unreadable
-    warnings: list[str] = field(default_factory=list)
-    # PDF only: large or bold lines as [text, size, bold, height on page], and characters per size.
-    lines: list = field(default_factory=list)
-    sizes: dict = field(default_factory=dict)
-
-
-@dataclass
-class Bookmarks:
-    """The headings stored inside a PDF, as [title, level, page]."""
-
-    items: list
-
-
-@dataclass
-class Total:
-    """How many parts to expect, for progress messages."""
-
-    count: int
 
 
 def convert(data: bytes, ending: str) -> Iterator[Part | Bookmarks | Total]:
@@ -63,41 +32,19 @@ def convert(data: bytes, ending: str) -> Iterator[Part | Bookmarks | Total]:
     if ending == ".pdf":
         yield from _pdf(data)
     elif ending == ".docx":
-        yield Part(
-            1, _tidy(_markitdown().convert_stream(io.BytesIO(data), **_kind(ending)).markdown)
-        )
+        yield read_word(data)
     elif ending == ".pptx":
-        yield from _pptx(data)
+        yield from read_slides(data)
     elif ending == ".xlsx":
-        yield from _xlsx(data)
+        yield from read_excel(data)
     elif ending == ".csv":
-        yield _csv(data)
+        yield read_csv(data)
     elif ending in (".txt", ".md"):
-        yield Part(1, _tidy(_decode(data)))
+        yield Part(1, tidy(decode(data)))
     else:
         raise ToolDockError(
             UNSUPPORTED_FORMAT, f"ToolDock cannot read {ending or 'this kind of'} file."
         )
-
-
-def _markitdown():
-    from markitdown import MarkItDown
-
-    return MarkItDown(enable_plugins=False)
-
-
-def _kind(ending: str) -> dict:
-    from markitdown import StreamInfo
-
-    return {"stream_info": StreamInfo(extension=ending)}
-
-
-def _tidy(text: str) -> str:
-    """Remove image data and wasted space."""
-    text = unicodedata.normalize("NFC", text.replace("\r\n", "\n").replace("\r", "\n"))
-    text = IMAGE_TAG.sub(lambda tag: f"[Image: {tag[1]}]" if tag[1].strip() else "[Image]", text)
-    text = "\n".join(line.rstrip() for line in text.replace("\f", "\n").split("\n"))
-    return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
 def _check_office_file(data: bytes, ending: str) -> None:
@@ -168,7 +115,7 @@ def _pdf_page(document, index: int) -> Part:
 def _pdf_text(text: str) -> str:
     """Join words that were split at the end of a line. Number ranges keep their dash."""
     text = LINE_END_NUMBER_DASH.sub("-", text)
-    return _tidy(LINE_END_DASH.sub("", text))
+    return tidy(LINE_END_DASH.sub("", text))
 
 
 def _with_tables(page, text_page, plain: str) -> str:
@@ -188,7 +135,7 @@ def _with_tables(page, text_page, plain: str) -> str:
             cells = grid.cells(at)
             rows.append(
                 [
-                    _cell(text_in(c[0] + inside, c[1] + inside, c[2] - inside, c[3] - inside))
+                    show_value(text_in(c[0] + inside, c[1] + inside, c[2] - inside, c[3] - inside))
                     if c
                     else ""
                     for c in cells
@@ -201,10 +148,10 @@ def _with_tables(page, text_page, plain: str) -> str:
         return plain  # No table, or tables side by side. The plain text is safer.
     pieces, position = [], height
     for grid, rows in tables:
-        pieces += [text_in(0, grid.rows[0], width, position), _table_part(1, rows, False).text]
+        pieces += [text_in(0, grid.rows[0], width, position), table_part(1, rows, False).text]
         position = grid.rows[-1]
     pieces.append(text_in(0, 0, width, position))
-    text = _tidy("\n\n".join(piece for piece in pieces if piece))
+    text = tidy("\n\n".join(piece for piece in pieces if piece))
     # Losing words would be worse than an untidy table.
     return text if _letters(text) >= _letters(plain) * 0.98 else plain
 
@@ -315,127 +262,3 @@ def _notable_lines(text_page) -> tuple[list, dict]:
             current.append(at)
     finish()
     return lines, sizes
-
-
-# PowerPoint
-
-
-def _pptx(data: bytes) -> Iterator[Part | Total]:
-    text = _markitdown().convert_stream(io.BytesIO(data), **_kind(".pptx")).markdown
-    pieces = SLIDE_MARK.split(text)
-    yield Total(len(pieces) // 2)
-    for number, slide in zip(pieces[1::2], pieces[2::2], strict=True):
-        tidy = _tidy(slide)
-        heading = re.match(r"# (.+)", tidy)
-        state = "ok" if tidy.replace("[Image]", "").strip() else "unreadable" if tidy else "blank"
-        yield Part(int(number), tidy, title=heading[1] if heading else "", state=state)
-
-
-# Excel and CSV. MarkItDown shows empty cells and missing results alike as "NaN" and has no row
-# limit, so ToolDock writes these tables itself.
-
-
-def _xlsx(data: bytes) -> Iterator[Part | Total]:
-    import openpyxl
-
-    saved = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
-    formulas = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=False)
-    yield Total(len(saved.worksheets))
-    for number, sheet in enumerate(saved.worksheets, 1):
-        formula_sheet = formulas[sheet.title]
-        for view in (sheet, formula_sheet):
-            view.reset_dimensions()  # Some programs save wrong sizes.
-        missing = 0
-        rows: list[list[str]] = []
-        more = False
-        pairs = zip(sheet.iter_rows(), formula_sheet.iter_rows(), strict=False)
-        for at, (values, sources) in enumerate(pairs):
-            if at >= MAX_TABLE_ROWS:
-                more = True
-                break
-            row = []
-            for value, source in zip(values, sources, strict=False):
-                if value.value is None and source.data_type == "f":
-                    missing += 1
-                    row.append("[not calculated]")
-                else:
-                    row.append(_cell(value.value))
-            rows.append(row)
-        part = _table_part(number, rows, more)
-        part.title = sheet.title + ("" if sheet.sheet_state == "visible" else " (hidden)")
-        if missing:
-            part.warnings.append(
-                f"Sheet {sheet.title}: {missing} formulas have no saved result. "
-                "Open and save the file in Excel to add them."
-            )
-        yield part
-
-
-def _csv(data: bytes) -> Part:
-    text = _decode(data)
-    try:
-        dialect = csv.Sniffer().sniff(text[:20_000], delimiters=",;\t|")
-    except csv.Error:
-        dialect = csv.excel
-    csv.field_size_limit(10_000_000)
-    rows: list[list[str]] = []
-    try:
-        for row in csv.reader(io.StringIO(text, newline=""), dialect):
-            if len(rows) >= MAX_TABLE_ROWS:
-                return _table_part(1, rows, True)
-            rows.append([_cell(value) for value in row])
-    except csv.Error as error:
-        raise ToolDockError(UNSUPPORTED_FORMAT, "The CSV file is damaged.") from error
-    return _table_part(1, rows, False)
-
-
-def _cell(value) -> str:
-    if value is None:
-        return ""
-    if hasattr(value, "isoformat"):
-        return (
-            value.isoformat(" ")
-            if hasattr(value, "hour") and hasattr(value, "year")
-            else value.isoformat()
-        )
-    text = f"{value:.15g}" if isinstance(value, float) else str(value)
-    return " ".join(unicodedata.normalize("NFC", text).split()).replace("|", "\\|")
-
-
-def _table_part(number: int, rows: list[list[str]], more: bool) -> Part:
-    """Write a Markdown table without the empty rows and columns around it."""
-    part = Part(number, "")
-    if more:
-        part.warnings.append(
-            f"Only the first {MAX_TABLE_ROWS:,} rows of a table are included. Do not total them."
-        )
-    rows = [row for row in rows if any(row)]
-    width = max((max(at for at, cell in enumerate(row) if cell) + 1 for row in rows), default=0)
-    if width > MAX_TABLE_COLUMNS:
-        width = MAX_TABLE_COLUMNS
-        part.warnings.append(f"Only the first {MAX_TABLE_COLUMNS} columns of a table are included.")
-    if not rows:
-        part.state = "blank"
-        return part
-    lines = ["| " + " | ".join((row + [""] * width)[:width]) + " |" for row in rows]
-    lines.insert(1, "|" + " --- |" * width)
-    part.text = "\n".join(lines)
-    return part
-
-
-def _decode(data: bytes) -> str:
-    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
-        encodings = ["utf-16"]
-    else:
-        encodings = ["utf-8-sig", "cp1252", "latin-1"]
-    for encoding in encodings:
-        try:
-            text = data.decode(encoding)
-            break
-        except UnicodeDecodeError:
-            continue
-    else:
-        raise ToolDockError(UNSUPPORTED_FORMAT, "The text encoding could not be recognized.")
-    if "\0" in text:
-        raise ToolDockError(UNSUPPORTED_FORMAT, "The file is not plain text.")
-    return text

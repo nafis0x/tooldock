@@ -9,11 +9,18 @@ from pydantic import Field, StringConstraints
 from tooldock.errors import APPROVAL_DENIED, INVALID_INPUT, ToolDockError
 from tooldock.permissions.commands import needs_answer, unknown_run
 from tooldock.terminal import reports
+from tooldock.terminal.failures import (
+    current_ids,
+    file_of,
+    group_by_message,
+    read_failures,
+    read_left,
+)
 from tooldock.terminal.logs import excerpt, last_lines, problem_lines, read_lines
 from tooldock.terminal.programs import check_batch_arguments, check_environment, find_program
 from tooldock.terminal.redact import Redactor
 from tooldock.terminal.review import command_text
-from tooldock.terminal.runner import Plan, read_failures
+from tooldock.terminal.runner import Plan, Step
 from tooldock.tokens import cut_to_tokens, estimate_tokens
 from tooldock.tool_base import Arguments, Result, Tool, Workspace
 
@@ -24,6 +31,8 @@ SHOWN_FAILURES = 20
 USUAL_TOKENS = 500
 SCRIPT_LINES = 4  # Enough to see that a build worked. The AI can ask for more.
 SCRIPT_TOKENS = 60
+MAX_IDS_LENGTH = 5000
+LONG_TESTS = 20  # Seconds. Then it is worth running only what failed.
 Word = Annotated[str, StringConstraints(max_length=8000)]
 RunId = Annotated[str, Field(description="Run ID from an earlier result")]
 
@@ -41,6 +50,8 @@ class RunArguments(Arguments):
         max_length=100,
         description="Only these tests, using IDs from a result",
     )
+    only_failed: bool = Field(False, description="Only tests that still fail, to check a fix")
+    stop_after_failures: int = Field(0, ge=0, le=1000, description="0 means never")
     environment: dict[str, Word] = Field(
         default_factory=dict,
         max_length=50,
@@ -48,7 +59,7 @@ class RunArguments(Arguments):
     )
     background: bool = Field(False, description="Only for servers. Not for tests or builds")
     time_limit_minutes: int = Field(
-        0, ge=0, le=480, description="0 means 10, or 60 in the background"
+        0, ge=0, le=480, description="0 means 60 for tests, 10 for others"
     )
     max_tokens: int = Field(USUAL_TOKENS, ge=100, le=10_000)
 
@@ -75,38 +86,28 @@ def terminal_run(box, arguments: RunArguments) -> Result:
     place = box.permissions.resolve_subfolder(folder, arguments.folder)
     if any("\0" in word for word in arguments.command) or not arguments.command[0].strip():
         raise ToolDockError(INVALID_INPUT, "command: Give a program name first.")
-    program = find_program(arguments.command[0], place)
-    words = arguments.command[1:]
-    tool = reports.report_tool(arguments.command, place)
-    reports.check_test_ids(tool, arguments.test_ids, place)
-    run_id = box.runner.new_id()
-    report_name = "report.xml" if tool == "pytest" else "report.json"
-    report = box.runs.folder(run_id) / report_name
-    if tool:
-        words = words + reports.report_arguments(
-            tool, arguments.command, place, report, arguments.test_ids
-        )
-    check_batch_arguments(program, words)
-    check_environment(arguments.environment)
     shown_as = command_text(arguments.command)
     if arguments.environment:
         settings = [f"{name}={value}" for name, value in arguments.environment.items()]
         shown_as = f"{Redactor().clean_text(command_text(settings))} {shown_as}"
+    check_environment(arguments.environment)
+    run_id = box.runner.new_id()
+    steps = _steps(box, arguments, folder, place, shown_as, run_id)
     _get_permission(box, folder, place, arguments.command, shown_as)
-    minutes = arguments.time_limit_minutes or (60 if arguments.background else 10)
+    tests = any(step.test_tool for step in steps)
+    minutes = arguments.time_limit_minutes or (60 if tests or arguments.background else 10)
     plan = Plan(
         box.connection_id,
         folder.id,
         place,
-        program,
-        words,
         shown_as,
         time_limit=minutes * 60,
-        test_tool=tool,
-        report_name=report_name,
-        environment={**arguments.environment, **reports.report_environment(tool, report)},
+        steps=steps,
         is_script=reports.is_script(arguments.command, place),
-        chosen_tests=bool(arguments.test_ids),
+        chosen_tests=bool(
+            arguments.test_ids or arguments.only_failed or arguments.stop_after_failures
+        ),
+        only_failed=arguments.only_failed,
     )
     box.runner.start(run_id, plan)
     left = max(WAIT_SECONDS - (time.monotonic() - began), 1)
@@ -117,6 +118,62 @@ def terminal_run(box, arguments: RunArguments) -> Result:
     if result.data["status"] == "running":
         result.data["message"] = "Call terminal_status. It waits for the result."
     return result
+
+
+def _steps(box, arguments: RunArguments, folder, place, shown_as: str, run_id: str) -> list[Step]:
+    """Plan each program to start, with what it needs to write an exact test report."""
+    commands = reports.script_steps(arguments.command, place)
+    failed: list[dict] = []
+    if arguments.only_failed:
+        before = box.runs.newest_tests(box.connection_id, folder.id, shown_as, str(place))
+        failed = read_left(box.runs.folder(before)) if before else []
+        if arguments.test_ids or not current_ids(failed, place):
+            raise ToolDockError(
+                INVALID_INPUT,
+                "only_failed: No failed test of this exact command is known. Run it without "
+                "only_failed and test_ids.",
+            )
+    elif arguments.test_ids and len(commands) > 1:
+        names = " or ".join(command_text(command) for command in commands)
+        raise ToolDockError(INVALID_INPUT, f"test_ids: Use them with one step: {names}")
+    steps = []
+    for number, command in enumerate(commands, 1):
+        name = command_text(command)
+        tool = reports.report_tool(command, place)
+        if tool is None and arguments.stop_after_failures and len(commands) == 1:
+            raise ToolDockError(
+                INVALID_INPUT,
+                "stop_after_failures: This works only with pytest, Vitest, Jest and Playwright.",
+            )
+        # The name is missing when the script had only one step.
+        mine = [item for item in failed if len(commands) == 1 or item["step"] == name]
+        test_ids = current_ids(mine, place) if arguments.only_failed else arguments.test_ids
+        if arguments.only_failed and tool and not test_ids:
+            continue
+        reports.check_test_ids(tool, test_ids, place)
+        named = test_ids
+        if sum(map(len, test_ids)) > MAX_IDS_LENGTH:  # Windows allows no longer commands.
+            named = list(dict.fromkeys(file_of(test_id) for test_id in test_ids))
+        program = find_program(command[0], place)
+        words = command[1:]
+        report = None
+        environment = dict(arguments.environment)
+        if tool:
+            ending = "xml" if tool == "pytest" else "json"
+            report = box.runs.folder(run_id) / f"report-{number}.{ending}"
+            words = words + reports.report_arguments(
+                tool,
+                command,
+                place,
+                report,
+                named,
+                projects=sorted({item["project"] for item in mine} - {""}),
+                stop_after=arguments.stop_after_failures,
+            )
+            environment |= reports.report_environment(tool, report, test_ids, environment)
+        check_batch_arguments(program, words)
+        steps.append(Step(program, words, name, environment, tool, report, test_ids))
+    return steps
 
 
 def _get_permission(box, folder, place, command: list[str], shown_as: str) -> None:
@@ -225,6 +282,9 @@ def _summary(box, run: dict, max_tokens: int) -> Result:
         data["seconds"] = round(time.time() - run["started"])
         if lines:
             data["last_line"] = last_lines(lines[-5:], 40)
+        so_far = reports.count_live(folder)
+        if so_far:
+            data["tests_so_far"] = so_far
         return Result(data, None, run["id"])
     tests = result.get("tests")
     if tests:
@@ -236,15 +296,22 @@ def _summary(box, run: dict, max_tokens: int) -> Result:
             data["tests"]["since_last_run"] = {name: n for name, n in changes.items() if n}
         failures = read_failures(folder)
         if failures:
-            data["failures"] = [
-                {name: failure[name] for name in ("test_id", "location", "message")}
-                for failure in failures[:SHOWN_FAILURES]
-            ]
-        if len(failures) > SHOWN_FAILURES:
-            data["note"] = f"Only the first {SHOWN_FAILURES} failures are shown."
+            groups = group_by_message(failures)
+            data["failures"] = groups[:SHOWN_FAILURES]
+            if len(groups) > SHOWN_FAILURES:
+                data["note"] = f"{len(groups) - SHOWN_FAILURES} other messages are not shown."
+        if result.get("not_started"):
+            data["not_started"] = result["not_started"]
         if tests["outcome"] in ("passed", "failed", "no_tests"):
+            if tests["outcome"] == "failed" and result["seconds"] >= LONG_TESTS:
+                data["next"] = "After a fix, run the same command with only_failed."
+            if tests["outcome"] == "passed" and result.get("only_failed"):
+                data["next"] = "Run all tests once before you finish."
             return Result(data, _full_size(run), run["id"])
-        data["note"] = "The test run did not finish properly, so do not treat it as passed."
+        data["note"] = "The tests did not finish, so do not treat them as passed."
+        if tests.get("total") and run["status"] != "failed":  # Stopped, not crashed.
+            data["note"] += " These are the results so far."
+            return Result(data, _full_size(run), run["id"])
     elif run["status"] == "completed":
         short = _short_answer(lines, bool(result.get("script")), max_tokens)
         if short is not None:

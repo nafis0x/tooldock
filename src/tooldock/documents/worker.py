@@ -8,7 +8,8 @@ import os
 import sys
 from dataclasses import asdict
 
-from tooldock.documents.convert import Bookmarks, Total, convert
+from tooldock.documents.convert import convert
+from tooldock.documents.parts import Bookmarks, Total
 from tooldock.errors import RESOURCE_LIMIT, UNSUPPORTED_FORMAT, ToolDockError
 from tooldock.system.processes import limit_own_memory
 

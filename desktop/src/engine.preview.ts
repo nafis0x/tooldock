@@ -50,6 +50,8 @@ let runs: Run[] = empty ? [] : [
   run("run-3", "npm run build", "completed", 4000, { seconds: 38.5, full_tokens: 177, sent_tokens: 160 }),
   run("run-8", "npx playwright test", "completed", 5000, { seconds: 551, full_tokens: 10149, sent_tokens: 110, tests: { outcome: "passed", total: 20, passed: 20, failed: 0, skipped: 0, slowest: [{ test_id: "tests/campaign.spec.ts:11 > plays every level", seconds: 456 }] } }),
   run("run-4", "python -m pytest", "completed", 90000, { tests: { outcome: "passed", total: 96, passed: 95, failed: 0, skipped: 1 } }),
+  run("run-9", "npm run test:e2e:all", "failed", 150000, { seconds: 1000, tests: { outcome: "failed", total: 174, passed: 141, failed: 33, skipped: 0, failed_earlier_and_not_run: 2, steps: [{ command: "npm run test:e2e", passed: 118, failed: 27 }, { command: "npm run test:e2e:public", passed: 23, failed: 6 }] } }),
+  run("run-10", "npx playwright test", "timed_out", 170000, { seconds: 3600, tests: { outcome: "incomplete", total: 120, passed: 117, failed: 3, skipped: 0, not_run: 54 } }),
   run("run-5", "python scripts/import.py", "timed_out", 200000),
 ];
 
@@ -100,7 +102,7 @@ const actions: Record<string, (args: any) => unknown> = {
   run_log: ({ run_id }) => ({
     status: runs.find((item) => item.id === run_id)?.status, total_lines: 40, first_line: 0,
     lines: Array.from({ length: 40 }, (_, n) => (n === 20 ? "FAIL src/cart.test.ts > total adds tax" : `[12:00:${n}] compiled module ${n} without problems`)),
-    failures: run_id === "run-2" ? [{ test_id: "src/cart.test.ts > total adds tax", location: "src/cart.test.ts:41", message: "AssertionError: expected 107.5 to be 110" }] : [],
+    failures: run_id === "run-2" ? [{ test_id: "src/cart.test.ts > total adds tax", location: "src/cart.test.ts:41", message: "AssertionError: expected 107.5 to be 110" }, { test_id: "src/login.test.ts > opens", location: "src/login.test.ts:12", message: "Error: getByLabel('Password') resolved to 2 elements", tests_with_this_message: 17 }] : [],
   }),
   stop_run: ({ run_id }) => ((runs = runs.map((item) => (item.id === run_id ? { ...item, status: "cancelled" } : item))), {}),
   delete_run: ({ run_id }) => ((runs = runs.filter((item) => item.id !== run_id)), {}),
@@ -124,6 +126,7 @@ const actions: Record<string, (args: any) => unknown> = {
   tailscale_step: () => ({ step: new URLSearchParams(location.search).get("step") ?? "install" }),
   tailscale_sign_in: () => ({}),
   open_site: () => ({}),
+  open_licenses: () => ({}),
   browser_off: () => (Object.assign(state.browser, { status: "off", pairing: null }), {}),
   pair: () => ((state.browser.pairing = { code: "K7QM-4XWP", expires: Date.now() / 1000 + 600 }), {}),
   cancel_pairing: () => ((state.browser.pairing = null), {}),

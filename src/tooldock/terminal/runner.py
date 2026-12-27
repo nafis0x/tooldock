@@ -1,7 +1,6 @@
 """Starts commands, watches them, and stops them completely when needed."""
 
 import json
-import re
 import secrets
 import shutil
 import threading
@@ -14,14 +13,41 @@ from tooldock.errors import INVALID_INPUT, RESOURCE_LIMIT, ToolDockError
 from tooldock.storage.runs import RunStore
 from tooldock.system.log import log_error
 from tooldock.system.processes import LimitedProcess
+from tooldock.terminal.failures import (
+    FAILURES_NAME,
+    LEFT_NAME,
+    read_failures,
+    read_left,
+    same_test,
+    still_left,
+)
 from tooldock.terminal.logs import LogWriter
 from tooldock.terminal.redact import Redactor
-from tooldock.terminal.reports import TestReport, read_report
+from tooldock.terminal.reports import (
+    TestReport,
+    add_live_file,
+    live_path,
+    read_live,
+    read_report,
+    remove_live_files,
+)
 
 MAX_ACTIVE_RUNS = 8
-FAILURES_NAME = "failures.json"
 MAX_DETAILS = 20_000
 SLOW_TEST = 10  # Seconds. Faster tests are not worth mentioning.
+
+
+@dataclass
+class Step:
+    """One program to start. Most commands have one step."""
+
+    program: str
+    arguments: list[str]
+    shown_as: str
+    environment: dict[str, str] = field(default_factory=dict)
+    test_tool: str | None = None  # Which test program will write a report, if any.
+    report: Path | None = None
+    test_ids: list[str] = field(default_factory=list)  # Only these tests, if there are any.
 
 
 @dataclass
@@ -31,15 +57,12 @@ class Plan:
     connection_id: str
     folder_id: str
     folder: Path
-    program: str
-    arguments: list[str]
     shown_as: str
     time_limit: float
-    test_tool: str | None = None  # Which test program will write a report, if any.
-    report_name: str = "report"
-    environment: dict[str, str] = field(default_factory=dict)
+    steps: list[Step]  # The next step starts only when the one before worked.
     is_script: bool = False  # A script from package.json, such as npm run build.
     chosen_tests: bool = False  # Only some tests, so later runs are not compared with it.
+    only_failed: bool = False
 
 
 @dataclass
@@ -117,21 +140,28 @@ class CommandRunner:
         folder = self.store.folder(run.id)
         began = time.monotonic()
         process = log = None
+        begun: list[Step] = []
         status, result = "failed", {}
         try:
             folder.mkdir(parents=True, exist_ok=True)
             log = LogWriter(folder)
-            process = LimitedProcess(
-                [plan.program, *plan.arguments],
-                # Without this, Python keeps its output back until the end.
-                environment={"PYTHONUNBUFFERED": "1", "NO_COLOR": "1", **plan.environment},
-                folder=str(plan.folder),
-                accepts_input=False,
-                errors_in_output=True,
-            )
-            self.store.add(run.id, plan.connection_id, plan.folder_id, plan.shown_as)
-            started.set()
-            status = self._follow(run, process, log, began)
+            for step in plan.steps:
+                add_live_file(step.test_tool, step.report, step.test_ids)
+                process = LimitedProcess(
+                    [step.program, *step.arguments],
+                    # Without this, Python keeps its output back until the end.
+                    environment={"PYTHONUNBUFFERED": "1", "NO_COLOR": "1", **step.environment},
+                    folder=str(plan.folder),
+                    accepts_input=False,
+                    errors_in_output=True,
+                )
+                if not begun:
+                    self.store.add(run.id, plan.connection_id, plan.folder_id, plan.shown_as)
+                    started.set()
+                begun.append(step)
+                status = self._follow(run, process, log, began)
+                if status != "completed":
+                    break
             result = {
                 "exit_code": process.process.returncode
                 if status in ("completed", "failed")
@@ -154,13 +184,20 @@ class CommandRunner:
                 shutil.rmtree(folder, ignore_errors=True)
                 return
             result["seconds"] = round(time.monotonic() - began, 1)
-            if plan.test_tool:
-                result["tests"] = self._test_result(run, status, result.get("exit_code"))
-                if not plan.chosen_tests:
+            if any(step.test_tool for step in begun):
+                result["tests"] = self._test_result(run, begun, status, result.get("exit_code"))
+                if (folder / LEFT_NAME).exists():
+                    result["tests_in"] = str(plan.folder)
+                if not plan.chosen_tests and len(begun) == len(plan.steps):
                     result["all_tests_in"] = str(plan.folder)
+            if len(begun) < len(plan.steps):
+                result["not_started"] = [step.shown_as for step in plan.steps[len(begun) :]]
+            remove_live_files(folder)
             result["log_tokens"] = log.tokens
             if plan.is_script:
                 result["script"] = True
+            if plan.only_failed:
+                result["only_failed"] = True
             self.store.finish(run.id, status, result)
             self.on_finish(result["seconds"])
         except (OSError, ToolDockError) as error:
@@ -206,30 +243,57 @@ class CommandRunner:
         reader.join(10)
         return status
 
-    def _test_result(self, run: Run, status: str, exit_code: int | None) -> dict:
+    def _test_result(self, run: Run, steps: list[Step], status: str, exit_code: int | None) -> dict:
         """Decide how the tests went. Anything uncertain is never called passed."""
-        plan = run.plan
         folder = self.store.folder(run.id)
-        path = folder / plan.report_name
-        report = read_report(plan.test_tool, path, plan.folder)
-        path.unlink(missing_ok=True)  # The raw report is not cleaned of secrets.
-        if report is None:
-            return {"outcome": "incomplete"}
+        report = TestReport(0, 0, [])
+        finished = True
+        counts = []
+        found = False
         redactor = Redactor()
+        failures: list[dict] = []
+        for step in steps:
+            if step.test_tool is None:
+                continue
+            one = read_report(step.test_tool, step.report, run.plan.folder)
+            live = read_live(step.test_tool, live_path(step.report), run.plan.folder)
+            if one is None:  # The tests were stopped, or they stopped by themselves.
+                finished = False
+                one = live
+            elif live is not None and step.test_tool == "pytest":  # Its report does not say this.
+                one.not_run = live.not_run
+            # The raw reports are not cleaned of secrets.
+            step.report.unlink(missing_ok=True)
+            live_path(step.report).unlink(missing_ok=True)
+            if one is None:
+                continue
+            found = True
+            counts.append(
+                {"command": step.shown_as, "passed": one.passed, "failed": len(one.failures)}
+            )
+            failures += [
+                {
+                    "test_id": failure.test_id,
+                    "location": failure.location,
+                    "message": redactor.clean_text(failure.message),
+                    "details": redactor.clean_text(failure.details)[:MAX_DETAILS],
+                    "project": failure.project,
+                    "step": step.shown_as,
+                }
+                for failure in one.failures
+            ]
+            report.add(one)
+        if not found:
+            return {"outcome": "incomplete"}
         changes, new = self._compare(run, report)
         # New failures come first, because they are the most interesting.
-        failures = [
-            {
-                "test_id": failure.test_id,
-                "location": failure.location,
-                "message": redactor.clean_text(failure.message),
-                "details": redactor.clean_text(failure.details)[:MAX_DETAILS],
-            }
-            for failure in sorted(report.failures, key=lambda item: item.test_id not in new)
-        ]
-        text = json.dumps(failures, ensure_ascii=False)
-        (folder / FAILURES_NAME).write_text(text, encoding="utf-8")
-        if status not in ("completed", "failed"):
+        failures.sort(key=lambda item: item["test_id"] not in new)
+        _write(folder / FAILURES_NAME, failures)
+        finished = finished and status in ("completed", "failed")
+        all_ran = finished and not run.plan.chosen_tests and not report.not_run
+        all_ran = all_ran and len(steps) == len(run.plan.steps)
+        earlier = self._remember_failed(run, failures, report, all_ran)
+        if not finished:
             outcome = "incomplete"
         elif report.total == 0:
             outcome = "no_tests"
@@ -246,6 +310,12 @@ class CommandRunner:
             "failed": len(failures),
             "skipped": report.skipped,
         }
+        if report.not_run:
+            tests["not_run"] = report.not_run
+        if earlier:
+            tests["failed_earlier_and_not_run"] = earlier
+        if len(counts) > 1:
+            tests["steps"] = counts
         if changes:
             tests["since_last_run"] = changes
         if report.flaky:
@@ -256,33 +326,41 @@ class CommandRunner:
             tests["slowest"] = slowest
         return tests
 
+    def _remember_failed(
+        self, run: Run, failures: list[dict], report: TestReport, all_ran: bool
+    ) -> int:
+        """Save which tests still fail. Returns how many of them did not run now."""
+        plan = run.plan
+        left = [{name: item[name] for name in ("test_id", "project", "step")} for item in failures]
+        if not all_ran:  # Otherwise anything else was renamed or deleted.
+            before = self.store.newest_tests(
+                plan.connection_id, plan.folder_id, plan.shown_as, str(plan.folder)
+            )
+            if before is not None:
+                earlier = read_left(self.store.folder(before))
+                left = still_left(earlier, left, [name for name, _ in report.times])
+        _write(self.store.folder(run.id) / LEFT_NAME, left)
+        return len(left) - len(failures)
+
     def _compare(self, run: Run, report: TestReport) -> tuple[dict | None, set[str]]:
         """Say what changed since the last run of the same tests. Also return the new failures."""
         before = self.store.last_tests(run.id, str(run.plan.folder))
         if before is None:
             return None, set()
         failed_before = {
-            _same_test(item["test_id"]) for item in read_failures(self.store.folder(before))
+            same_test(item["test_id"]) for item in read_failures(self.store.folder(before))
         }
-        failing = {_same_test(item.test_id) for item in report.failures}
-        passed = {_same_test(name) for name, _ in report.times} - failing
+        failing = {same_test(item.test_id) for item in report.failures}
+        passed = {same_test(name) for name, _ in report.times} - failing
         new = failing - failed_before
         changes = {
             "fixed": len(failed_before & passed),
             "new_failures": len(new),
             "still_failing": len(failing & failed_before),
         }
-        names = {item.test_id for item in report.failures if _same_test(item.test_id) in new}
+        names = {item.test_id for item in report.failures if same_test(item.test_id) in new}
         return (changes if any(changes.values()) else None), names
 
 
-def _same_test(test_id: str) -> str:
-    """Leave out the line number, because it changes when the file is edited."""
-    return re.sub(r":\d+(?= > )", "", test_id, count=1)
-
-
-def read_failures(folder: Path) -> list[dict]:
-    try:
-        return json.loads((folder / FAILURES_NAME).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
+def _write(path: Path, items: list[dict]) -> None:
+    path.write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")

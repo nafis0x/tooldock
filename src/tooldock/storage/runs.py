@@ -85,6 +85,20 @@ class RunStore:
                 return row["id"]
         return None
 
+    def newest_tests(
+        self, connection_id: str, folder_id: str, command: str, place: str
+    ) -> str | None:
+        """Return the newest run of this command that knows which tests still fail."""
+        with self.database.open() as db:
+            rows = db.execute(
+                "SELECT id, result FROM runs WHERE connection_id = ? AND folder_id = ? "
+                "AND command = ? AND status != 'running' ORDER BY started DESC LIMIT 20",
+                (connection_id, folder_id, command),
+            ).fetchall()
+        return next(
+            (row["id"] for row in rows if json.loads(row["result"]).get("tests_in") == place), None
+        )
+
     def still_running(self, run_id: str) -> bool:
         """Report that a run is alive. Returns False when someone asked to stop it."""
         with self.database.open() as db:

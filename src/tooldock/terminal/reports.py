@@ -1,7 +1,9 @@
 """Turns a test run into exact counts and short failures, using the test tool's own report file."""
 
 import json
+import os
 import re
+import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 from xml.etree import ElementTree
@@ -13,6 +15,7 @@ from tooldock.system.paths import real_path
 MAX_REPORT_BYTES = 100 * 1024 * 1024
 TEST_TOOLS = ("pytest", "vitest", "jest", "playwright")
 SCRIPT_RUNNERS = ("npm", "pnpm", "yarn", "bun")
+LIVE_FILES = {"pytest": "tooldock_live.py", "playwright": "playwright.cjs"}
 PYTHON_RUNNERS = ("uv", "poetry", "pdm", "hatch", "rye", "pipenv")
 # With one of these, the command shows something else, never ends or writes its own report.
 NOT_A_TEST_RUN = {
@@ -28,6 +31,7 @@ class Failure:
     location: str
     message: str  # One short line.
     details: str  # The full traceback.
+    project: str = ""  # Playwright only, such as chromium.
 
 
 @dataclass
@@ -37,12 +41,22 @@ class TestReport:
     failures: list[Failure]
     flaky: int = 0  # Passed only after another try.
     times: list[tuple[str, float]] = field(default_factory=list)  # Seconds for each test.
+    not_run: int = 0  # The run stopped before these.
 
     __test__ = False  # Tells pytest that this is not a test.
 
     @property
     def total(self) -> int:
         return self.passed + self.skipped + len(self.failures)
+
+    def add(self, other: "TestReport") -> None:
+        """Count the tests of another step too."""
+        self.passed += other.passed
+        self.skipped += other.skipped
+        self.failures += other.failures
+        self.flaky += other.flaky
+        self.times += other.times
+        self.not_run += other.not_run
 
 
 def report_tool(command: list[str], folder: Path) -> str | None:
@@ -54,10 +68,10 @@ def report_tool(command: list[str], folder: Path) -> str | None:
     found = _program_words(words)
     if not found:
         return None
-    tool, *rest = found
-    tool = _name(tool)
+    rest = found[1:]
+    tool = _known_tool(found)
     options = {word.split("=")[0] for word in rest}
-    if tool not in TEST_TOOLS or options & NOT_A_TEST_RUN or "json" in _reporter(rest):
+    if tool is None or options & NOT_A_TEST_RUN or "json" in _reporter(rest):
         return None
     first = next((word for word in rest if not word.startswith("-")), "")
     if tool == "playwright" and rest[:1] != ["test"]:
@@ -65,6 +79,38 @@ def report_tool(command: list[str], folder: Path) -> str | None:
     if tool == "vitest" and first in ("list", "bench", "init", "watch", "dev"):
         return None
     return tool
+
+
+def _known_tool(words: list[str]) -> str | None:
+    name = _name(words[0]) if words else ""
+    return name if name in TEST_TOOLS else None
+
+
+def script_steps(command: list[str], folder: Path, depth: int = 0) -> list[list[str]]:
+    """Split a script such as "npm run a && npm run b" into its commands, so each gets a report.
+
+    Anything less simple stays one command.
+    """
+    whole = [command]
+    script = _script(command, folder)
+    if script is None or "&&" not in script or "--" in command or depth > 4:
+        return whole
+    words = [word for word in command[1:] if not word.startswith("-")]
+    if words[0] in ("run", "run-script"):
+        words = words[1:]
+    # npm also runs "prea" and "posta" with a script called "a".
+    around = [_script([command[0], "run", when + words[0]], folder) for when in ("pre", "post")]
+    if len(words) > 1 or any(around):
+        return whole
+    steps: list[list[str]] = []
+    for part in script.split("&&"):
+        words = part.split()
+        if set(part) & set("&|;<>\"'$%^()`\\") or not words or _script(words, folder) is None:
+            return whole
+        if _name(words[0]) == _name(command[0]):
+            words[0] = command[0]
+        steps += script_steps(words, folder, depth + 1)
+    return steps if any(report_tool(step, folder) for step in steps) else whole
 
 
 def _name(word: str) -> str:
@@ -96,8 +142,14 @@ def _program_words(words: list[str]) -> list[str]:
 def _script_words(command: list[str], folder: Path) -> list[str] | None:
     """Return what a script from package.json runs, with the extra words of the command."""
     script = _script(command, folder)
-    if script is None or set(script) & set("&|;<>"):
-        return None  # Several commands. Extra options would only reach the last one.
+    if script is None:
+        return None
+    # Extra options reach only the last command, as in: tsc -b && vitest run
+    *others, script = script.split("&&")
+    if set("".join([*others, script])) & set("&|;<>"):
+        return None
+    if any(_known_tool(_program_words(part.split() or [""])) for part in others):
+        return None  # Its tests would be missing in the numbers.
     parts = script.split()
     while parts and (parts[0] == "cross-env" or re.match(r"\w+=", parts[0])):
         parts = parts[1:]
@@ -140,33 +192,86 @@ def _reporter(words: list[str]) -> str:
 
 
 def report_arguments(
-    tool: str, command: list[str], folder: Path, report: Path, test_ids: list[str]
+    tool: str,
+    command: list[str],
+    folder: Path,
+    report: Path,
+    test_ids: list[str],
+    projects: list[str] | None = None,
+    stop_after: int = 0,
 ) -> list[str]:
     """Return what to add to the command so the test program also writes a report."""
-    chosen = _reporter(_script_words(command, folder) or command)
+    words = _script_words(command, folder) or command
+    chosen = _reporter(words)
     files = list(dict.fromkeys(test_id.split(" > ")[0] for test_id in test_ids))
     if tool == "pytest":
         added = [f"--junitxml={report}", "-o", "junit_family=xunit1", *test_ids]
+        if _has_live(tool, words):
+            added += ["-p", Path(LIVE_FILES[tool]).stem]
+        stop = "--maxfail"
     elif tool == "vitest":
         shown = [] if chosen else ["--reporter=default"]
         added = [*shown, "--reporter=json", f"--outputFile={report}", *files]
+        stop = "--bail"
     elif tool == "playwright":
-        # The last --reporter counts. Its file name comes from report_environment.
-        added = [f"--reporter={chosen or 'list'},json", *files]
+        # The last --reporter counts. The file names come from report_environment.
+        live = (report.parent / LIVE_FILES[tool]).as_posix()
+        live = f",{live}" if _has_live(tool, words) and "," not in live else ""
+        added = [f"--reporter={chosen or 'list'},json{live}", *files]
+        if not any(word.startswith("--project") for word in words):
+            added += [f"--project={project}" for project in projects or []]
+        stop = "--max-failures"
     else:
         added = ["--json", f"--outputFile={report}", *files]
+        stop = "--bail"
+    if stop_after:
+        added.append(f"{stop}={stop_after}")
     is_npm = _name(command[0]) == "npm"
     return ["--", *added] if is_npm and "--" not in command else added
 
 
-def report_environment(tool: str | None, report: Path) -> dict[str, str]:
-    if tool != "playwright":
-        return {}
-    # Older versions know only the second name.
-    return {
-        "PLAYWRIGHT_JSON_OUTPUT_FILE": str(report),
-        "PLAYWRIGHT_JSON_OUTPUT_NAME": str(report),
-    }
+def report_environment(
+    tool: str | None, report: Path, test_ids: list[str], given: dict[str, str]
+) -> dict[str, str]:
+    """Return settings that the test program needs for its reports."""
+    live = {"TOOLDOCK_LIVE": str(live_path(report))}
+    if test_ids:
+        live["TOOLDOCK_ONLY"] = str(_only_path(report))
+    if tool == "playwright":
+        # Older versions know only the second name.
+        return live | {
+            "PLAYWRIGHT_JSON_OUTPUT_FILE": str(report),
+            "PLAYWRIGHT_JSON_OUTPUT_NAME": str(report),
+        }
+    if tool == "pytest":
+        others = given.get("PYTHONPATH", os.environ.get("PYTHONPATH"))
+        return live | {
+            "PYTHONPATH": os.pathsep.join([str(report.parent), *([others] if others else [])])
+        }
+    return {}
+
+
+def _has_live(tool: str, words: list[str]) -> bool:
+    """With these options, Python would not find ToolDock's helper."""
+    return tool in LIVE_FILES and not {"-I", "-E", "-P"} & set(words)
+
+
+def _only_path(report: Path) -> Path:
+    return report.with_suffix(".only")
+
+
+def live_path(report: Path) -> Path:
+    return report.with_suffix(".live")
+
+
+def add_live_file(tool: str | None, report: Path | None, test_ids: list[str]) -> None:
+    """Put the helper that reports each test next to the log, with the tests to run."""
+    if tool in LIVE_FILES:
+        folder = report.parent
+        if test_ids:
+            _only_path(report).write_text(json.dumps(test_ids), encoding="utf-8")
+        source = Path(__file__).parent / "live" / LIVE_FILES[tool]
+        (folder / source.name).write_bytes(source.read_bytes())
 
 
 def check_test_ids(tool: str | None, test_ids: list[str], folder: Path) -> None:
@@ -194,6 +299,12 @@ def check_test_ids(tool: str | None, test_ids: list[str], folder: Path) -> None:
             raise ToolDockError(INVALID_INPUT, f"test_ids: No such test file: {file}")
 
 
+def remove_live_files(folder: Path) -> None:
+    for file in [*(folder / name for name in LIVE_FILES.values()), *folder.glob("*.only")]:
+        file.unlink(missing_ok=True)
+    shutil.rmtree(folder / "__pycache__", ignore_errors=True)  # Python adds this by itself.
+
+
 def read_report(tool: str, path: Path, folder: Path) -> TestReport | None:
     """Read the report file. None means that the tests stopped before writing it."""
     try:
@@ -205,6 +316,72 @@ def read_report(tool: str, path: Path, folder: Path) -> TestReport | None:
         return _playwright(data, folder) if tool == "playwright" else _javascript(data, folder)
     except (OSError, ValueError, ElementTree.ParseError, KeyError, TypeError, AttributeError):
         return None
+
+
+def read_live(tool: str, path: Path, folder: Path) -> TestReport | None:
+    """Read the results so far of a run that did not finish. None means that there are none."""
+    report = TestReport(0, 0, [])
+    total = 0
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").split("\n")
+    except OSError:
+        return None
+    for line in lines[:-1]:  # The last one may still be half written.
+        try:
+            item = json.loads(line)
+            if "total" in item:
+                total += item["total"]
+                continue
+            failure = _live_playwright(item, folder) if tool == "playwright" else _live_pytest(item)
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue
+        report.times.append((failure.test_id, item["seconds"]))
+        if item["outcome"] == "failed":
+            report.failures.append(failure)
+        elif item["outcome"] == "skipped":
+            report.skipped += 1
+        else:
+            report.passed += 1
+            report.flaky += item["outcome"] == "flaky"
+    if not report.total and not total:
+        return None
+    report.not_run = max(total - report.total, 0)
+    return report
+
+
+def count_live(folder: Path) -> dict:
+    """Say how far a test run is, in as few tokens as possible."""
+    counts = {"done": 0, "total": 0, "failed": 0}
+    for path in folder.glob("*.live"):
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        counts["done"] += len(re.findall(r'"outcome": ?"', text))
+        counts["failed"] += len(re.findall(r'"outcome": ?"failed"', text))
+        counts["total"] += sum(
+            int(n) for n in re.findall(r'^\{"total": ?(\d+)\}', text, re.MULTILINE)
+        )
+    return {name: count for name, count in counts.items() if count} if any(counts.values()) else {}
+
+
+def _live_playwright(item: dict, folder: Path) -> Failure:
+    name = " > ".join([f"{_relative(item['file'], folder)}:{item['line']}", *item["titles"]])
+    project = item["project"]
+    test_id = f"{name} [{project}]" if project else name
+    place = item.get("place")
+    location = f"{_relative(place[0], folder)}:{place[1]}" if place else name.split(" > ")[0]
+    details = "\n\n".join(item["errors"])
+    return Failure(test_id, location, _playwright_message(details), details, project)
+
+
+def _live_pytest(item: dict) -> Failure:
+    details = item.get("details", "")
+    message = _first_line(item.get("message") or details)
+    if not item.get("in_test", True):
+        message = f"Setup or cleanup failed. {message}"
+    location = _pytest_location(details) or item["id"].split("::")[0]
+    return Failure(item["id"], location, message, details)
 
 
 def _pytest(root: ElementTree.Element) -> TestReport:
@@ -236,13 +413,17 @@ def _pytest_id(case: ElementTree.Element) -> str:
 def _pytest_failure(case: ElementTree.Element, problem: ElementTree.Element) -> Failure:
     details = problem.text or problem.get("message") or ""
     file = (case.get("file") or "").replace("\\", "/")
-    # pytest ends a traceback with file:line: ErrorType.
-    places = re.findall(r"^(\S.*?):(\d+): ", details, re.MULTILINE)
-    location = f"{places[-1][0]}:{places[-1][1]}".replace("\\", "/") if places else file
+    location = _pytest_location(details) or file
     message = _first_line(problem.get("message") or details)
     if problem.tag == "error" and case.get("classname"):
         message = f"Setup or cleanup failed. {message}"
     return Failure(_pytest_id(case), location, message, details)
+
+
+def _pytest_location(details: str) -> str:
+    """pytest ends a traceback with file:line: ErrorType."""
+    places = re.findall(r"^(\S.*?):(\d+): ", details, re.MULTILINE)
+    return f"{places[-1][0]}:{places[-1][1]}".replace("\\", "/") if places else ""
 
 
 def _javascript(data: dict, folder: Path) -> TestReport:
@@ -289,12 +470,17 @@ def _playwright(data: dict, folder: Path) -> TestReport:
         visit(suite, [])
     for problem in data.get("errors", []):  # For example a test file that could not be loaded.
         details = problem.get("stack") or problem.get("message") or ""
+        if "Testing stopped early after" in details:  # Not an error of a test.
+            continue
         report.failures.append(Failure("playwright", "", _first_line(details), details))
     return report
 
 
 def _playwright_test(report: TestReport, test_id: str, test: dict, folder: Path) -> None:
     results = test["results"]
+    if not results:  # Playwright also calls these skipped.
+        report.not_run += 1
+        return
     report.times.append((test_id, sum(result["duration"] for result in results) / 1000))
     if test["status"] == "skipped":
         report.skipped += 1
@@ -307,8 +493,26 @@ def _playwright_test(report: TestReport, test_id: str, test: dict, folder: Path)
         place = next((error["location"] for error in errors if error.get("location")), None)
         location = f"{_relative(place['file'], folder)}:{place['line']}" if place else ""
         report.failures.append(
-            Failure(test_id, location or test_id.split(" > ")[0], _first_line(details), details)
+            Failure(
+                test_id,
+                location or test_id.split(" > ")[0],
+                _playwright_message(details),
+                details,
+                test.get("projectName") or "",
+            )
         )
+
+
+def _playwright_message(details: str) -> str:
+    """Name the part of the page too. The first line alone is the same for most failures."""
+    text = re.sub(r"\x1b\[[0-9;]*m", "", details)
+    found = [
+        line.strip()
+        for line in text.split("\n")
+        if re.match(r"\s*(Locator|Expected|Received|Error)[\w ]*: |\s*- waiting for ", line)
+    ]
+    parts = dict.fromkeys([_first_line(text), *(line.removeprefix("- ") for line in found)])
+    return " | ".join(parts)[:300]
 
 
 def _js_location(details: str, file: str, folder: Path) -> str:

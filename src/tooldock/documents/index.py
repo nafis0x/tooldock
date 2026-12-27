@@ -8,8 +8,8 @@ import threading
 import time
 from dataclasses import dataclass
 
-from tooldock.documents.convert import Part
 from tooldock.documents.outline import build_sections, split_text
+from tooldock.documents.parts import Part
 from tooldock.errors import INTERNAL_ERROR, RESOURCE_LIMIT, UNSUPPORTED_FORMAT, ToolDockError
 from tooldock.storage.cache import DocumentCache
 from tooldock.system.log import log_error

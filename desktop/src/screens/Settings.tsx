@@ -59,6 +59,13 @@ export function Settings({ state, reload }: ScreenProps) {
             <Button onClick={() => setClearing(true)}>Delete all counts</Button>
           )}
         </li>
+        <li className="row">
+          <div>
+            <h2>About</h2>
+            <p>ToolDock is free and open source. It also uses the work of many other open source projects.</p>
+          </div>
+          <Button work={() => run(engine.openLicenses)}>Show licenses</Button>
+        </li>
       </ul>
     </Screen>
   );

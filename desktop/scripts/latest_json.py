@@ -18,7 +18,7 @@ def main(folder: Path, tag: str, repository: str) -> None:
     version = json.loads(Path("desktop/src-tauri/tauri.conf.json").read_text("utf-8"))["version"]
     if tag != f"v{version}":
         raise SystemExit(f"The tag is {tag}, but the app is version {version}.")
-    notes = Path("docs/release-notes.md").read_text("utf-8").strip()
+    notes = Path("docs/update-text.md").read_text("utf-8").strip()
     platforms = {}
     for platform, ending in ENDINGS.items():
         (file,) = [file for file in folder.iterdir() if file.name.endswith(ending)]

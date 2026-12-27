@@ -26,6 +26,9 @@ const build = spawnSync(python, ["-m", "PyInstaller", ...options, "engine.spec"]
 });
 if (build.status !== 0) process.exit(build.status ?? 1);
 
+const licenses = [path.join(desktop, "scripts/licenses.py"), path.join(desktop, "src-tauri/engine/licenses.txt")];
+if (spawnSync(python, licenses, { stdio: "inherit" }).status !== 0) process.exit(1);
+
 const connect = path.join(desktop, "connect");
 const helper = spawnSync("cargo", ["build", "--release", "--locked"], { stdio: "inherit", cwd: connect });
 if (helper.status !== 0) process.exit(helper.status ?? 1);

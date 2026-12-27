@@ -13,7 +13,7 @@ from pathlib import Path
 from tooldock.errors import SETTINGS_BUSY, ToolDockError
 from tooldock.system.paths import data_folder
 
-VERSION = 1  # Raise this when conversion changes, so old results are rebuilt.
+VERSION = 2  # Raise this when conversion changes, so old results are rebuilt.
 SILENT_SECONDS = 60  # Another process that is quiet for this long has stopped.
 REMEMBER_FAILURE_SECONDS = 600
 KEEP_UNUSED_SECONDS = 30 * 24 * 3600

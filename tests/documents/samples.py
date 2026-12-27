@@ -1,6 +1,7 @@
 """Builds small documents with known contents."""
 
 import io
+import zipfile
 
 import docx
 import openpyxl
@@ -72,6 +73,24 @@ def slides(items: list[tuple[str, str]]) -> bytes:
         slide.shapes.title.text = title
         slide.placeholders[1].text = body
     return _saved(show)
+
+
+def add_files(data: bytes, files: dict[str, str], links: dict[str, list[tuple[str, str]]]) -> bytes:
+    """Put more XML files in an Office file, and link to them as (kind, target)."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(data)) as old, zipfile.ZipFile(buffer, "w") as new:
+        for entry in old.infolist():
+            text = old.read(entry)
+            if entry.filename in links:
+                added = "".join(
+                    f'<Relationship Id="added{at}" Target="{target}" Type="http://x/{kind}"/>'
+                    for at, (kind, target) in enumerate(links[entry.filename])
+                )
+                text = text.replace(b"</Relationships>", added.encode() + b"</Relationships>")
+            new.writestr(entry, text)
+        for name, text in files.items():
+            new.writestr(name, text)
+    return buffer.getvalue()
 
 
 def _saved(document) -> bytes:

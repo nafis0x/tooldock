@@ -11,7 +11,7 @@ Problems we found while using ToolDock.
 | 3 | The app does not say which account is used | Low | Fixed in v0.6 |
 | 4 | "Last used today" can be wrong | Medium | Fixed in v0.5 |
 | 5 | The name "VS Code" is not clear | Low | Fixed in v0.6 |
-| 6 | The AI may not use ToolDock | High | Test again |
+| 6 | The AI may not use ToolDock | Medium | Works in new chats |
 | 7 | Setup promises too much about privacy | High | Fixed in v0.5 |
 | 8 | The app does not tell you when a command is blocked | High | Fixed in v0.5 |
 | 9 | Savings can show a loss | High | Fixed in v0.5 |
@@ -36,6 +36,13 @@ Problems we found while using ToolDock.
 | 28 | The restart message names only some AI apps | Medium | Fixed in v0.7 |
 | 29 | Commands with a short output cost more with ToolDock | Medium | Fixed in v0.7 |
 | 30 | ToolDock does not start in some Codex chats, and nobody tells the user | High | Fixed in v0.7 |
+| 31 | Scripts with several steps have no short test result | High | Fixed in v0.8 |
+| 32 | Long tests are stopped after 10 minutes | High | Fixed in v0.8 |
+| 33 | ToolDock does not say when parts of a Word or PowerPoint file are missing | High | Fixed in v0.8 |
+| 34 | Excel shows 25% as 0.25 | Medium | Fixed in v0.8 |
+| 35 | The app does not include the licenses of its packages | High | Fixed in v0.8 |
+| 36 | Nobody has opened the Mac or Linux app yet | High | Test again |
+| 37 | After every fix, the AI runs all tests again | High | Fixed in v0.8 |
 
 Found on 2026-12-27 in v0.4.0 on Windows 11.
 
@@ -130,6 +137,26 @@ Then the user saves no tokens.
 
 **Seen:** In our first test, Codex used ToolDock only 3 times: to list files, to search one document, and to try a command.
 Commands were off (see issue 8), so it did the rest of the work, and ran the tests, in its own terminal.
+
+**Test with v0.7:** Codex knew about ToolDock this time. We asked "run tests of this folder" in an old, long chat.
+Codex first looked at the project files with its own terminal. We stopped it after 37 seconds, before it ran a test.
+So we do not know yet which one it would have used for the tests. Later it said that it had missed the instruction.
+
+**New chat with v0.7:** We asked "run all tests in this project" and did not say "ToolDock". Codex used ToolDock for every command
+from the first seconds, for the tests and also for searching the project. There was no rule file for it.
+This was one test, and the new chat also used a newer AI model (GPT-6.3 Astra, not GPT-6 Sol).
+So the reason can be the new chat, the model, or both.
+
+AI apps show ToolDock's instruction only as one short line in a list of many tools, so it is easy to miss.
+The project's own `AGENTS.md` also said `pytest -v`, which points to the terminal.
+
+**Better fix:** Add an optional switch in ToolDock: "Tell my AI to use ToolDock". It writes two lines into the file that the AI reads
+at the start of each chat (`AGENTS.md` for Codex, `CLAUDE.md` for Claude Code, `GEMINI.md` for Gemini CLI):
+
+> Use ToolDock (terminal_run) to run tests, builds and other commands with long output.
+> Use ToolDock to search PDF, Office and other long documents.
+
+Show the lines first, ask for a yes, and remove them when the user turns it off. First test by hand if these lines help.
 
 **Next test:** Turn on commands first. Ask 10 normal questions without saying "ToolDock". Count how many times the AI uses it. The goal is 8 of 10.
 
@@ -530,6 +557,27 @@ The AI can also send its first commands before ToolDock is ready.
 **Issue 6 is still open.** In this chat, the AI never knew about ToolDock. So we still do not know if it chooses ToolDock by itself.
 
 **Code:** `src/tooldock/connect/codex.py`, `desktop/src/Restart.tsx`
+
+## 31 to 37. Found during the analysis for v1
+
+The [analysis](analysis-focus-documents-playwright.md) explains these problems. This is how v0.8 fixes them:
+
+- **31:** A script like `npm run a && npm run b` now runs step by step, and each step gets exact numbers.
+  Scripts with other shell signs, or with a step that is not a script, still show the end of the log.
+- **32:** Tests may run for 60 minutes. If they are stopped, ToolDock shows the results so far and how many did not run.
+  This works for pytest and Playwright. Vitest and Jest write their results only at the end.
+- **33:** ToolDock now reads comments, page headers and footers, diagrams and hidden slides, rows and columns.
+  It counts the pictures and charts it cannot read, and says so in every answer.
+- **34:** Excel shows 25%, $1,234.50 and 2026-03-04. If Excel rounds a number on the screen, ToolDock still shows the cents.
+- **35:** The app includes a file with the licenses of all 330 packages. Settings, "Show licenses" opens it.
+- **36:** GitHub now installs the app on Mac and Linux, opens it and checks that it keeps running.
+  The Mac app has a simple signature. Nobody has tested the apps by hand there yet.
+- **37:** The AI can run only the tests that still fail, and can stop after some failures. Failures with the same message are shown once.
+  In our own tests, checking one fix took 9 seconds instead of 178.
+  With Playwright older than 1.62, a script that names test files runs those files completely.
+
+**Tested with real files:** 64 public Word, Excel and PowerPoint files, made by many programs. 62 were read.
+One was damaged, and one Excel file has settings that our Excel reader does not accept. Both give a clear message.
 
 # Test by hand
 

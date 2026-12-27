@@ -596,5 +596,6 @@ Steps:
 | v0.4 | 7 | Search PDFs from browser AI |
 | v0.5 | [Known issues](../../issues.md) | Faster use, one permission for commands, savings on a Home screen, Playwright |
 | v0.6 | [Known issues](../../issues.md) | Easy website setup, clear steps after an update, a simpler Home screen |
-| v0.7 | [Known issues](../../issues.md) | First beta: update button, chats survive updates, shorter answers |
+| v0.7 | [Known issues](../../issues.md) | Update button, chats survive updates, shorter answers |
+| v0.8 | [Beta plan](../../beta-release-plan.md) | First beta: nothing missing without a message, only failed tests again, licenses, Mac and Linux start checks |
 | Later | 8 | Work on projects from the browser |
