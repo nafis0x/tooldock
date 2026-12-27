@@ -1,0 +1,54 @@
+name: Something is wrong
+description: A wrong answer, an error, or something that does not work
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for telling us. **Everybody can read this.** Please remove private text, names, passwords and keys.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What is the problem?
+      options:
+        - The answer was wrong, or something was missing
+        - My AI does not use ToolDock
+        - A command or test did not work
+        - Installing or updating did not work
+        - Something else
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      placeholder: I asked "What is the total of order 3127?" and got 40. The file says 4,000.
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: Your system
+      options: [Windows, Mac, Linux]
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: Your AI app
+      placeholder: Codex, Claude Code, ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: ToolDock version
+      description: You find it in Settings, under Updates.
+      placeholder: 0.8.0
+    validations:
+      required: true
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else?
+      description: For example a picture, or the result of "Check now" in Settings. For documents, tell us the kind of file and the program that made it.

@@ -17,7 +17,7 @@ The beta is not for making money yet. It should answer three questions:
 ## The message
 
 **"Your AI reads the answer, not the whole file."** The strongest proof is one picture: a 492-page PDF, 410,573 tokens without ToolDock, 7,553 with it.
-The [release note](release-notes.md) is built around that. Everybody can repeat the test with one command.
+The [release note](../release-notes.md) is built around that. Everybody can repeat the test with one command.
 
 ## Must be fixed before the beta
 
@@ -36,7 +36,7 @@ The message is about big documents and long tests. So these two must not disappo
 
 ## Playwright: what we build and why
 
-We do not build our own Playwright. It would save about 3% of the time. The [analysis](analysis-focus-documents-playwright.md) has the numbers.
+We do not build our own Playwright. It would save about 3% of the time. The [analysis](analysis-v1.md) has the numbers.
 
 **We build the fast repair loop around the real Playwright.** It saves the most, because an AI runs the tests again after every fix:
 

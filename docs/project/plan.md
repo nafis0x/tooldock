@@ -2,15 +2,13 @@
 
 Revised 25 December 2026. Workbook inspection moved out of the first release.
 
-> **For agentic workers:** Use superpowers:executing-plans or superpowers:subagent-driven-development task by task.
-
 **Goal:** Connect local AI clients to ToolDock, then deliver the Markdown converter and test runner through that connection.
 
 **Architecture:** A Python package owns permissions, documents and test runs. MCP and CLI adapters call the same services. The desktop app and website connection come after both features work locally.
 
 **Tech Stack:** Python 3.12, uv, pytest, MCP, pypdfium2, MarkItDown, openpyxl, SQLite. Later Rust, Tauri 2, TypeScript, React, Vite.
 
-**Spec:** [Design](../specs/2026-12-19-foundation-design.md) and [contracts](../specs/local-tools.md)
+**Spec:** [Design](design.md) and [contracts](local-tools.md)
 
 ## Target outcome
 One ToolDock installation connects to all three kinds of AI client. They share the same engine and folders, and each connection has its own permissions.
@@ -165,7 +163,7 @@ Saved = full content - everything ToolDock sent.
 - **Everything sent** includes results, repeated reads, errors and ToolDock's own tool descriptions.
 - A full export saves nothing by itself, so it adds no savings.
 - If the AI reads more than the full document, show the negative number.
-- Always label the result as an estimate compared with reading everything. An AI that writes its own script might also have used less. The [validation plan](2026-12-19-validation.md) measures that comparison.
+- Always label the result as an estimate compared with reading everything. An AI that writes its own script might also have used less. The [validation plan](validation-plan.md) measures that comparison.
 
 **What ToolDock cannot see:** the user's messages, the AI's replies and its other tools. Totals therefore cover ToolDock use, not all AI use. Reading total usage from a client's own local logs, starting with Claude Code, is a possible later option that the user must turn on.
 
@@ -398,7 +396,7 @@ Files: `documents/`, `storage/cache.py` and `system/processes.py`.
 - [x] Add document_outline, document_search, document_read_section and document_export_markdown to MCP and CLI.
 - [ ] Tool descriptions tell the AI to use the outline or search before exporting. Check that clients follow them.
 - [x] Record usage and add `tooldock stats`, following the usage and savings section. Add command savings in task 5.
-- [ ] In the test stage, run the document trials in the [validation plan](2026-12-19-validation.md).
+- [ ] In the test stage, run the document trials in the [validation plan](validation-plan.md).
 
 | Edge case | Expected |
 |---|---|
@@ -435,7 +433,7 @@ Files: `documents/`, `storage/cache.py` and `system/processes.py`.
 
 Files: `terminal/` and `permissions/commands.py`.
 
-**How it works** (changed in v0.5, see [known issues](../../issues.md))
+**How it works** (changed in v0.5, see [known issues](issues.md))
 1. The AI requests a command. The first time in a folder, ToolDock asks the user and waits up to 45 seconds.
 2. The user clicks Allow in the desktop app, or runs `tooldock approve`. The command starts right away.
 3. Later commands of this AI app in this folder start without asking.
@@ -532,7 +530,7 @@ Known limits: on Linux and macOS, a command can keep running if ToolDock itself 
 | Tunnel set up by the user | Harder | No hosting for the project. The tunnel provider may be able to see traffic |
 | Relay hosted by ToolDock | Easiest | Continuing cost and security duty. The relay can see returned excerpts unless designed otherwise |
 
-Decided on 26 December 2026: use a tunnel for the beta. Build a hosted relay only if people use it and funding covers it. See the [security design](../specs/2026-12-26-browser-connection-design.md).
+Decided on 26 December 2026: use a tunnel for the beta. Build a hosted relay only if people use it and funding covers it. See the [security design](browser-security.md).
 
 **User steps:** choose a tunnel and turn on browser access, choose folders, copy the address into the website, then type the pairing code on the page it opens.
 
@@ -594,8 +592,8 @@ Steps:
 | v0.2 | 5 | Run approved commands and tests |
 | v0.3 | 6 | Set up and control everything in a desktop app, with usage charts |
 | v0.4 | 7 | Search PDFs from browser AI |
-| v0.5 | [Known issues](../../issues.md) | Faster use, one permission for commands, savings on a Home screen, Playwright |
-| v0.6 | [Known issues](../../issues.md) | Easy website setup, clear steps after an update, a simpler Home screen |
-| v0.7 | [Known issues](../../issues.md) | Update button, chats survive updates, shorter answers |
-| v0.8 | [Beta plan](../../beta-release-plan.md) | First beta: nothing missing without a message, only failed tests again, licenses, Mac and Linux start checks |
+| v0.5 | [Known issues](issues.md) | Faster use, one permission for commands, savings on a Home screen, Playwright |
+| v0.6 | [Known issues](issues.md) | Easy website setup, clear steps after an update, a simpler Home screen |
+| v0.7 | [Known issues](issues.md) | Update button, chats survive updates, shorter answers |
+| v0.8 | [Beta plan](beta-release-plan.md) | First beta: nothing missing without a message, only failed tests again, licenses, Mac and Linux start checks |
 | Later | 8 | Work on projects from the browser |

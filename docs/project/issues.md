@@ -257,7 +257,7 @@ That is two permissions for one thing. In one test, Codex needed 5 more approval
 - Another AI app or another folder asks one time too. Websites can never run commands.
 - In v0.4 this switch only meant "ask me". After the update, ask one time again. Do not allow everything without telling the user.
 
-This changes rule 4 in `docs/superpowers/specs/local-tools.md`, so update that file too.
+This changes rule 4 in `docs/project/local-tools.md`, so update that file too.
 
 **Code:** `src/tooldock/permissions/commands.py`, `src/tooldock/desktop.py`, `desktop/src/screens/Approvals.tsx`, `desktop/src/screens/Folders.tsx`
 
@@ -560,7 +560,7 @@ The AI can also send its first commands before ToolDock is ready.
 
 ## 31 to 37. Found during the analysis for v1
 
-The [analysis](analysis-focus-documents-playwright.md) explains these problems. This is how v0.8 fixes them:
+The [analysis](analysis-v1.md) explains these problems. This is how v0.8 fixes them:
 
 - **31:** A script like `npm run a && npm run b` now runs step by step, and each step gets exact numbers.
   Scripts with other shell signs, or with a step that is not a script, still show the end of the log.

@@ -38,7 +38,7 @@ Your files stay on your computer. Only the parts that your AI asks for are sent 
 
 ## Try it in 3 steps
 
-1. Download the file for your system below, and start it.
+1. Download the file for your system below, and start it. Your system shows a warning, because the app is not signed yet. The [install guide](https://github.com/nafis0x/tooldock/blob/main/docs/install.md) shows what to do.
 2. Choose your AI app, such as Codex or Claude Code, and one folder.
 3. Start a new chat and ask: **"What documents can you see in ToolDock?"**
 

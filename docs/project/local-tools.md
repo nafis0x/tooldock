@@ -1,6 +1,6 @@
 # Local tools specification
 
-Proposed contract for the first release. The full catalog remains in [requirements](../../project-requirements.md).
+Proposed contract for the first release. The full catalog remains in [requirements](requirements.md).
 
 ## Permissions
 
@@ -8,7 +8,7 @@ Proposed contract for the first release. The full catalog remains in [requiremen
 2. Tools accept a workspace ID and a path relative to it. Resolve links before opening and check the opened file is inside the folder. Reject absolute paths and escapes. A missing, foreign or blocked target returns ACCESS_DENIED without disclosing existence.
 3. Granting a whole drive is allowed after a warning that names what it exposes. Every grant blocks known secret locations by default, including .ssh, .env files and browser profiles. Blocked files are absent from listings and search.
 4. Running commands and tests is a separate permission for each project. A folder grant never implies it. The user answers once, outside model control, for each client connection and folder. Before the user answers, ToolDock shows the first command and says that the client can then run any command, also with effects outside the folder. A yes lasts until the user turns it off. After a no, the client cannot ask again until the user turns commands on. This replaced the approval of every single command in v0.5, because real use showed too many questions.
-5. Website clients get read-only document tools, without exports. They sign in with a pairing code, as described in the [security design](2026-12-26-browser-connection-design.md). Edits and commands from a website are an optional later step. They are off by default, limited to one project and connection for a set time, and run only in an isolated environment. The user approves every website command on their computer, with no always option.
+5. Website clients get read-only document tools, without exports. They sign in with a pairing code, as described in the [security design](browser-security.md). Edits and commands from a website are an optional later step. They are off by default, limited to one project and connection for a set time, and run only in an isolated environment. The user approves every website command on their computer, with no always option.
 
 Known limits to state in the user documentation: ToolDock controls its own tools only. An assistant with separate shell or file access can bypass these grants. Outside that isolated environment, commands and test code run with the user's own system permissions and can reach outside the folder. A client that can edit a project can also change what an approved command such as npm test does, so enabling both gives it broad control. Enable them only for trusted projects and connections.
 

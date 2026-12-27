@@ -1,145 +1,99 @@
 # ToolDock
 
-**Let your AI search a 500-page PDF or a 2,000-test run without reading all of it.**
+**Your AI reads the answer, not the whole file.**
 
-ToolDock runs on your computer and connects to AI apps such as Claude Code. You choose a folder. Your AI can then find answers in your documents, with page numbers, and run commands and tests with short results.
+ToolDock is a free app that sits between your AI and your computer. Your AI can search big documents and run your tests, but it reads only the part that matters. That saves tokens, and your chats last longer.
 
-> **Early development.** Version 0.8 is a beta and is tested mainly on Windows. When a release is out, you find it under [Releases](https://github.com/nafis0x/tooldock/releases). You can also build it from this repository. It is not on PyPI yet.
+It works with Codex, Claude Code and other AI apps, on Windows, Mac and Linux.
 
-## What it does
+**[Download](https://github.com/nafis0x/tooldock/releases)** · [Install guide](docs/install.md) · [Report a problem](https://github.com/nafis0x/tooldock/issues/new/choose)
 
-- Reads PDF, Word, Excel, PowerPoint, CSV, TXT and Markdown files
-- Gives the AI an outline, search results or one section, instead of the whole file
-- Keeps page, slide and sheet numbers, so answers can be checked
-- Reads comments, page headers and hidden parts of Office files, and shows Excel values like Excel does
-- Says what it could not read, such as scanned pages, pictures or a missing Excel result
-- Runs commands after you allow it once for a folder, and returns a short result, with the full log one request away
-- Counts pytest, Vitest, Jest and Playwright results exactly, says what changed since the last run, and never calls an unfinished run passed
-- Runs only the tests that failed, so your AI can check a fix in seconds, and shows failures with the same message once
-- Only opens folders you allow, never changes your documents and blocks common secret files
-- Shows about how many tokens and how much money it saved, and how long commands ran
-- Has a desktop app for everything, so no terminal is needed
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/home-dark.png">
+  <img src="docs/images/home-light.png" alt="The Home screen shows how many tokens and how much money ToolDock saved" width="800">
+</picture>
 
-Your files are converted on your computer. The parts and results your AI asks for are sent to that AI.
+*The pictures show example data.*
 
-## Get started
+## The result
 
-You need [uv](https://docs.astral.sh/uv/getting-started/installation/). From a copy of this repository:
+Tokens are the small pieces of text that an AI reads and that you pay for.
 
-~~~powershell
-uv tool install --python 3.12 .
-tooldock setup
-~~~
+| Job | Without ToolDock | With ToolDock | Saved | Correct? |
+|---|---|---|---|---|
+| PDF with 492 pages, 8 questions | 410,573 | 7,553 | **98%** | 8 of 8 answers found |
+| Excel with 4,000 rows, 2 questions | 58,094 | 667 | **99%** | 2 of 2 |
+| Failed build, 3,000 lines | 49,958 | 518 | **99%** | Error found |
+| 2,000 tests, every line | 42,534 | 137 | **99%** | Exact |
+| 2,000 tests, usual output | 1,004 | 137 | **86%** | Exact |
 
-Setup finds your AI apps, connects them and asks for a folder. Then restart your AI app and ask:
+"Without ToolDock" means that the AI reads the whole file or output. You can [repeat this test](benchmarks/README.md) in about one minute.
 
-> What documents can you see in ToolDock?
+## Start in 3 steps
 
-| AI app | Status |
+1. **[Download](https://github.com/nafis0x/tooldock/releases)** the file for your system and start it. Your system shows a warning, because the app is not signed yet. The [install guide](docs/install.md) explains what to do.
+2. **Choose** your AI app and one folder.
+3. **Start a new chat** in your AI app and ask: "What documents can you see in ToolDock?"
+
+## What you can ask
+
+- "What does the contract say about late payment?" You get the text and the page number, so you can check it.
+- "What is the total of order 3127?" Your AI finds one row in a big table.
+- "Run all tests in this project." Your AI gets the exact numbers and the errors, not thousands of lines.
+- "Fix it, then run only the tests that failed." Checking a fix takes seconds, not minutes.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/activity-dark.png">
+  <img src="docs/images/activity-light.png" alt="The Activity screen shows a test run with its failures, time and saved tokens" width="800">
+</picture>
+
+## What it can do
+
+| | |
 |---|---|
-| Codex | Used on a real project with versions 0.4 and 0.5 |
-| Claude Code | Accepts the connection. Real use is still being tested |
-| Gemini CLI, VS Code chat, Claude Desktop | Settings are written and tested. Not tried in the real apps yet |
-| Claude and ChatGPT in the browser | Sign-in follows their documentation. Not tried on the real websites yet |
-| Gemini in the browser | Experimental. Google limits custom apps to some users |
+| **Read** | PDF, Word, Excel, PowerPoint, CSV, text and Markdown. It says what it could not read, such as pictures and scanned pages |
+| **Run** | Any command. It counts pytest, Vitest, Jest and Playwright tests exactly |
+| **Show** | Every command, how long it took, and how many tokens and how much money you saved |
 
-## Desktop app
+## You stay in control
 
-The app does everything below without a terminal. To build the Windows installer you need uv, Node 24 and stable Rust with the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/):
+- **Your files stay on your computer.** Only the parts that your AI asks for are sent to that AI.
+- **You choose the folders.** ToolDock opens nothing else, blocks common secret files and never changes your documents.
+- **It asks before an AI app may run commands.** One yes counts for that app and folder, and you can turn it off at any time.
 
-~~~powershell
-uv sync --group desktop
-cd desktop
-npm ci
-npm run installer
-~~~
+A command can do everything that you can do on your computer, also outside the folder. Allow commands only for apps and projects you trust.
 
-The installer appears in `desktop/src-tauri/target/release/bundle/nsis`. It includes everything, so the computer that installs it does not need Python, Node or Rust. It is not signed yet, so Windows shows a warning.
+## AI apps
 
-When there is a new version, ToolDock shows **Update now**. It asks GitHub once a day, and you can turn that off in Settings. Your open chats stay connected during an update. Commands that are running stop. A few updates need a restart of your AI apps, and ToolDock says so. In VS Code, press Ctrl+Shift+P and choose **Reload Window**.
-
-Closing the window keeps ToolDock in the tray, so it can ask you when an AI app needs a yes. Right-click the tray icon to quit.
-
-## Run commands and tests
-
-The first time an AI app wants to run a command in a folder, ToolDock asks you. Click **Allow** in the desktop app, or run `tooldock approve` in a terminal. After that, this AI app can run commands in that folder without asking again.
-
-**Allow this only for apps and folders you trust.** The AI can then run any command, and a command can also change or delete files outside the folder. You can turn it off at any time in **Folders**, or with `tooldock stop-commands FOLDER`. **Activity** shows every command, how long it took and how many tokens it saved.
-
-## Use it from a website
-
-Claude, ChatGPT or Gemini in the browser can read folders you choose while ToolDock is open. They can never run commands or change files.
-
-In the desktop app, open **Websites** and follow the steps. The app gets the program it needs after you click a button:
-
-| Choice | Good to know |
+| AI app | How well is it tested? |
 |---|---|
-| **Try it now** | Uses [Cloudflare](https://github.com/cloudflare/cloudflared). Needs no account, but the address changes each time. Cloudflare could technically read what is sent |
-| **Use it every day** | Uses [Tailscale](https://tailscale.com/download). Keeps the same address, and Tailscale cannot read your documents. Needs a free account |
-| **My own web address** | Any https address that forwards to `http://127.0.0.1:47823` |
+| Codex | Used on real projects |
+| Claude Code | The connection works. Real use is still being tested |
+| Gemini CLI, VS Code chat, Claude Desktop | ToolDock writes their settings. Not tried in the real apps yet |
+| Claude, ChatGPT and Gemini in the browser | [Experimental](docs/websites.md) |
 
-If you use Claude, the Claude Desktop app is easier, because it needs none of this.
+## This is a beta
 
-In a terminal, install Tailscale or `cloudflared` yourself, then run:
+- **Windows** is tested by hand and automatically. **Mac and Linux** are tested only automatically. Please tell us if it works for you.
+- ToolDock does not help with short outputs. Under about 500 tokens, there is almost nothing to save.
+- Each new chat costs about 1,300 tokens, because your AI reads what ToolDock can do.
 
-~~~powershell
-tooldock browser D:\Reports --tunnel tailscale
-~~~
+See everything it [can and cannot read](docs/limits.md), and the [known issues](docs/project/issues.md).
 
-Add the address it shows as a custom connector on the website. The website then opens a ToolDock page, where you type the pairing code. Never give that code to anyone.
+## Learn more
 
-This part has not had an independent security review yet. The [security design](docs/superpowers/specs/2026-12-26-browser-connection-design.md) explains how it is protected.
-
-## Commands
-
-| Command | What it does |
+| Guide | |
 |---|---|
-| `tooldock setup` | Connect AI apps and choose a folder |
-| `tooldock allow FOLDER` / `revoke FOLDER` | Add or remove a folder |
-| `tooldock connect APP` / `disconnect APP` | Add or remove one AI app |
-| `tooldock allow-commands FOLDER` / `stop-commands FOLDER` | Turn AI commands on or off in a folder |
-| `tooldock approve` | Answer an AI app that wants to run commands. Add `--watch` to stay open |
-| `tooldock runs` | Show recent commands. Add a run ID for its log, or `--clear` |
-| `tooldock browser FOLDER` | Let a website read a folder while this runs |
-| `tooldock status` | Show apps and folders |
-| `tooldock stats` | Show usage. Add `--day`, `--month` or `--year` |
-| `tooldock export-folder FOLDER` | Choose where Markdown exports are saved |
-| `tooldock doctor` | Find problems and how to fix them |
+| [Install and update](docs/install.md) | Windows, Mac, Linux, or from the source code |
+| [Commands and tests](docs/commands-and-tests.md) | Permission, long tests, and running only what failed |
+| [AI in the browser](docs/websites.md) | Use ToolDock with Claude, ChatGPT or Gemini websites |
+| [ToolDock in a terminal](docs/terminal.md) | Every command, without the app |
+| [Limits](docs/limits.md) | What it can and cannot read |
 
-## Good to know
+## Help
 
-- Scanned pages are reported, not read. There is no OCR yet.
-- Excel and CSV tables are limited to the first 5,000 rows. ToolDock says so when that happens.
-- Text inside pictures and charts is not read. ToolDock counts them and says so. Slides show the numbers of their charts.
-- Tests may run for 60 minutes and other commands for 10. Your AI can ask for more.
-- Commands run with your normal access to the computer. They are not in a sandbox.
-- ToolDock hides common passwords and keys in logs, but cannot recognize every secret.
-- Savings are estimates compared with reading each document or log in full. Money uses the public API price of the model you choose in Settings. An AI that uses quiet options may save much of this by itself.
-- ToolDock limits its own tools only. An AI app that can already open files or run commands can still do that without ToolDock.
+- **Something is wrong?** [Tell us here](https://github.com/nafis0x/tooldock/issues/new/choose). Wrong answers matter most.
+- **Found a security problem?** Please [report it privately](SECURITY.md).
+- **Want to change the code?** Start with [CONTRIBUTING](CONTRIBUTING.md).
 
-## Develop
-
-~~~powershell
-uv sync --locked
-uv run --locked pytest -q
-uv run --locked ruff check .
-~~~
-
-The code is in `src/tooldock`, with folders named after what they do. The [plan](docs/superpowers/plans/2026-12-19-foundation.md) explains the structure, rules and next versions. See also the [tool details](docs/superpowers/specs/local-tools.md) and [requirements](docs/project-requirements.md).
-
-`desktop/connect` holds the small program that AI apps start. It keeps open chats connected while ToolDock is updated. Test it with `cargo test` there.
-
-To work on the desktop app, run `npm ci` and then `npm run tauri dev` in `desktop`. It uses the Python in `.venv`. For the screens alone, `npm run dev` opens them in a browser with example data. The [desktop guide](docs/desktop-guide.html) explains how desktop apps work.
-
-## Release a version
-
-1. Change the version in `pyproject.toml`, `desktop/package.json`, `desktop/src-tauri/Cargo.toml` and `desktop/src-tauri/tauri.conf.json`.
-2. Write what is new in `docs/release-notes.md`, and in a few lines in `docs/update-text.md`. The app shows the short one.
-3. Push a tag with the same number, such as `v0.8.0`. GitHub builds everything and makes a draft release.
-4. Check the draft on GitHub, then publish it. Do not mark it as a pre-release, or installed apps will not find it.
-
-GitHub needs the secret `TAURI_SIGNING_PRIVATE_KEY` for this. Without that key, nobody can publish updates for installed apps, so keep a safe copy.
-
-## License
-
-[Apache 2.0](LICENSE)
+ToolDock is open source under the [Apache 2.0 license](LICENSE).
