@@ -11,6 +11,7 @@ import pytest
 from tooldock.connect.apps import APPS
 from tooldock.desktop import DesktopActions, answer_request
 from tooldock.system.program import own_command
+from tooldock.tools import ToolBox
 
 
 class Window:
@@ -138,6 +139,29 @@ def test_added_is_not_the_same_as_opened(window, client, docs):
     assert app()["last_used"] and app()["month"]["calls"] == 1
 
 
+def test_after_an_update_each_app_needs_a_restart(window, client, docs, monkeypatch):
+    def app():
+        return next(app for app in window.data("state")["apps"] if app["name"] == "claude-code")
+
+    assert not app()["needs_restart"]  # It was never open, so nothing was lost.
+    client.box.tools_were_listed()
+    assert not app()["needs_restart"]
+    monkeypatch.setattr("tooldock.desktop.own_version", lambda: "99.0.0")
+    assert app()["needs_restart"] and "Reload Window" in app()["restart_steps"][0]
+    monkeypatch.setattr("tooldock.tools.own_version", lambda: "99.0.0")
+    ToolBox(client.manager.database, client.connection_id).tools_were_listed()
+    assert not app()["needs_restart"]
+
+
+def test_only_known_pages_open(window, monkeypatch):
+    opened = []
+    monkeypatch.setattr("tooldock.desktop.open_page", opened.append)
+    window.data("open_site", site="claude")
+    assert opened == ["https://claude.ai/customize/connectors"]
+    assert not window.ask("open_site", site="https://evil.example")["ok"] and len(opened) == 1
+    assert not window.ask("install_tunnel", kind="own")["ok"]
+
+
 def test_document_use_is_shown_without_the_name(window, client, docs):
     (docs / "merger-plan.txt").write_text("codename bluebird " * 500)
     workspace = client.allow(docs)
@@ -196,7 +220,7 @@ def test_usage_bars(window, manager):
     assert month["bars"] == {
         "2026-12-01": {"sent": 10, "full": 100}, "2026-12-03": {"sent": 30, "full": 20},
     }  # fmt: skip
-    assert month["saved_tokens"] == 80 and month["apps"][0]["title"] == "VS Code"
+    assert month["saved_tokens"] == 80 and month["apps"][0]["title"] == "VS Code chat"
     assert list(window.data("usage", period="year", when="2026")["bars"]) == ["2026-11", "2026-12"]
     assert not window.ask("usage", period="year", when="%")["ok"]
 

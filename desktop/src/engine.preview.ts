@@ -5,6 +5,8 @@ import type { AppState, Run } from "./engine";
 const empty = new URLSearchParams(location.search).has("empty");
 const app = (name: string, title: string, connected: boolean, more = {}) => ({
   name, title, connected, installed: true, problem: null, last_used: connected ? today() : null, opened: connected,
+  needs_restart: connected && new URLSearchParams(location.search).has("updated"),
+  restart_steps: ["In VS Code: press Ctrl+Shift+P, type Reload Window and press Enter. Then open your chat again.", "In a terminal: close it and start it again."],
   month: connected ? { calls: 40, sent_tokens: 21_000, full_tokens: 96_000 } : null,
   next_step: `Start a new ${title} session to load ToolDock.`, ...more,
 });
@@ -13,7 +15,7 @@ const state: AppState = {
   apps: [
     app("claude-code", "Claude Code", !empty),
     app("claude-desktop", "Claude Desktop", false, { installed: false }),
-    app("vscode", "VS Code", !empty, { problem: empty ? null : "it points to a ToolDock that no longer exists" }),
+    app("vscode", "VS Code chat", !empty, { problem: empty ? null : "it points to a ToolDock that no longer exists" }),
     app("gemini-cli", "Gemini CLI", false),
     app("codex", "Codex", !empty, { opened: false, last_used: null, month: null }),
   ],
@@ -21,7 +23,8 @@ const state: AppState = {
     { path: "D:\\Projects\\shop", name: "shop", reachable: true, readers: ["claude-code", "vscode"], runners: ["claude-code"] },
     { path: "E:\\Archive\\Annual reports", name: "Annual reports", reachable: false, readers: ["claude-code"], runners: [] },
   ],
-  waiting: empty ? [] : [
+  version: "0.6.0",
+  waiting: empty || !new URLSearchParams(location.search).has("ask") ? [] : [
     { id: 1, app: "Codex", command: 'npm test -- --reporter=verbose --with-a-very-long-option=that-should-wrap-inside-the-box-and-never-be-hidden', folder: "D:\\Projects\\shop", subfolder: "api" },
   ],
   price: { model: "Claude Sonnet 5.6", dollars: 2 },
@@ -29,8 +32,8 @@ const state: AppState = {
   export_folder: "C:\\Users\\you\\ToolDock Exports",
   recording: true,
   browser: {
-    status: "off", kind: "", address: "", problem: "", installed: { tailscale: false, cloudflare: true },
-    install_commands: { tailscale: "winget install --id Tailscale.Tailscale" }, own_port: 47823, pairing: null,
+    status: "off", kind: "", address: "", problem: "", installed: { tailscale: false, cloudflare: false },
+    progress: 0, own_port: 47823, pairing: null,
     websites: empty ? [] : [{ id: "web-1", title: "Claude on the web", since: "2026-12-20T10:00:00+00:00", last_used: null, folders: ["D:\\Projects\\shop"] }],
   },
 };
@@ -41,7 +44,7 @@ const run = (id: string, command: string, status: Run["status"], ago: number, mo
 });
 let runs: Run[] = empty ? [] : [
   run("run-1", "npm run dev", "running", 60, { seconds: null, exit_code: null }),
-  run("run-2", "npm test", "failed", 300, { tests: { outcome: "failed", total: 214, passed: 211, failed: 3, skipped: 0 } }),
+  run("run-2", "npm test", "failed", 300, { tests: { outcome: "failed", total: 214, passed: 211, failed: 3, skipped: 0, since_last_run: { fixed: 2, new_failures: 1, still_failing: 2 } } }),
   run("run-6", "Searched a document", "document", 900, { seconds: null, exit_code: null, full_tokens: 10723, sent_tokens: 164 }),
   run("run-7", "npm publish", "blocked", 1500, { seconds: null, exit_code: null, full_tokens: null, sent_tokens: null }),
   run("run-3", "npm run build", "completed", 4000, { seconds: 38.5, full_tokens: 177, sent_tokens: 160 }),
@@ -111,12 +114,16 @@ const actions: Record<string, (args: any) => unknown> = {
     const commands = { finished: 58, seconds: 4123, full_tokens: full - documents.full_tokens, sent_tokens: Math.round(sent * 0.4) };
     return { documents, commands, other_tokens: sent - documents.sent_tokens - commands.sent_tokens, price: state.price,
       saved_dollars: ((full - sent) * state.price.dollars) / 1e6, full_tokens: full, sent_tokens: sent, saved_tokens: full - sent, saved_percent: full ? Math.round((100 * (full - sent)) / full) : null, bars: all,
-      apps: empty ? [] : [{ title: "Claude Code", calls: 312, sent_tokens: sent - 9000, full_tokens: full - 40000 }, { title: "VS Code", calls: 48, sent_tokens: 9000, full_tokens: 40000 }] };
+      apps: empty ? [] : [{ title: "Claude Code", calls: 312, sent_tokens: sent - 9000, full_tokens: full - 40000 }, { title: "VS Code chat", calls: 48, sent_tokens: 9000, full_tokens: 40000 }] };
   },
   set_recording: ({ on }) => ((state.recording = on), {}),
   clear_usage: () => ({}),
   set_export_folder: ({ folder }) => ((state.export_folder = folder), {}),
   browser_on: ({ kind }) => (Object.assign(state.browser, { status: "on", kind, address: "https://home.tail1234.ts.net/mcp" }), {}),
+  install_tunnel: ({ kind }) => (Object.assign(state.browser, { status: "installing", kind, progress: 42 }), {}),
+  tailscale_step: () => ({ step: new URLSearchParams(location.search).get("step") ?? "install" }),
+  tailscale_sign_in: () => ({}),
+  open_site: () => ({}),
   browser_off: () => (Object.assign(state.browser, { status: "off", pairing: null }), {}),
   pair: () => ((state.browser.pairing = { code: "K7QM-4XWP", expires: Date.now() / 1000 + 600 }), {}),
   cancel_pairing: () => ((state.browser.pairing = null), {}),

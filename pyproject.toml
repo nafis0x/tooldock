@@ -1,6 +1,6 @@
 [project]
 name = "tooldock"
-version = "0.5.0"
+version = "0.6.0"
 description = "Lets AI apps search documents and run commands with short results."
 readme = "README.md"
 license = "Apache-2.0"
@@ -12,6 +12,7 @@ dependencies = [
   "markitdown[docx,pptx]>=0.1.6,<0.2",
   "openpyxl>=3.1",
   "pypdfium2>=5,<6",
+  "certifi",
 ]
 
 [project.scripts]

@@ -121,6 +121,8 @@ INSERT INTO usage
 ALTER TABLE connections ADD COLUMN opened_at TEXT;
 UPDATE connections SET opened_at = created_at WHERE app IN (SELECT app FROM usage);
 """,
+    # An update closes ToolDock. Until an app has started the new version, it needs a restart.
+    "ALTER TABLE connections ADD COLUMN opened_version TEXT;",
 )
 SCHEMA_VERSION = len(UPGRADES)
 
@@ -212,12 +214,13 @@ class Database:
             ).fetchone()
             return dict(row) if row else None
 
-    def mark_opened(self, connection_id: str) -> None:
-        """Remember that the AI app really started ToolDock, not only that it was set up."""
+    def mark_opened(self, connection_id: str, version: str) -> None:
+        """Remember that the AI app really started ToolDock, and which version."""
         with self.open() as db:
             db.execute(
-                "UPDATE connections SET opened_at = ? WHERE id = ? AND opened_at IS NULL",
-                (now(), connection_id),
+                "UPDATE connections SET opened_at = COALESCE(opened_at, ?), opened_version = ? "
+                "WHERE id = ?",
+                (now(), version, connection_id),
             )
 
     def remove_connection(self, connection_id: str) -> None:

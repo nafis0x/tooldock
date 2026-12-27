@@ -9,6 +9,11 @@ from tooldock.connect.settings_file import get_entry, set_entry
 from tooldock.system.program import own_command
 
 ENTRY_NAME = "tooldock"
+RELOAD_VSCODE = (
+    f"In VS Code: press {'Cmd' if sys.platform == 'darwin' else 'Ctrl'}+Shift+P, type "
+    "Reload Window and press Enter. Then open your chat again."
+)
+IN_TERMINAL = "In a terminal: close it and start it again."
 
 
 def start_command(connection_id: str) -> list[str]:
@@ -23,6 +28,8 @@ class App:
     title = ""
     section = "mcpServers"
     after_connecting = "Restart it to load ToolDock."
+    # What the user does when open chats lost ToolDock, for example after an update.
+    restart_steps: tuple[str, ...] = ("Close it and start it again.",)
 
     def settings_path(self) -> Path:
         raise NotImplementedError

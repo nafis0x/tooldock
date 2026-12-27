@@ -110,10 +110,53 @@ def test_tailscale(program):
         ("Running", "something else", "did not start"),
     ],
 )
-def test_tailscale_problems_are_explained(program, state, output, message):
+def test_tailscale_problems_are_explained(program, monkeypatch, state, output, message):
+    monkeypatch.setattr(tunnels, "open_page", lambda address: None)
     program(TAILSCALE % (state, output, 0))
     with pytest.raises(TunnelProblem, match=message.replace("?", r"\?")):
         TailscaleTunnel(1234).start()
+
+
+def test_the_first_yes_for_tailscale(program, monkeypatch):
+    """Tailscale shows a page once and waits. ToolDock opens it and waits too."""
+    opened = []
+    monkeypatch.setattr(tunnels, "open_page", opened.append)
+    monkeypatch.setattr(tunnels, "START_SECONDS", 4)
+    page = "https://login.tailscale.com/f/funnel?node=n1"
+    waiting = f"print('To enable, visit: {page}'); time.sleep(6); "
+    program(
+        TAILSCALE.replace("print(%r)", waiting + "print(%r)")
+        % ("Running", "Available on the internet:", 60)
+    )
+    tunnel = TailscaleTunnel(1234)
+    assert tunnel.start() == "https://home.example.ts.net" and opened == [page]
+    tunnel.stop()
+
+
+def test_tailscale_steps(program, monkeypatch):
+    monkeypatch.setattr(tunnels, "find_tunnel_program", lambda name: None)
+    assert tunnels.tailscale_step() == "install"
+    for state, step in (("Running", "ready"), ("NeedsLogin", "sign_in"), ("Stopped", "sign_in")):
+        program(TAILSCALE % (state, "", 0))
+        monkeypatch.setattr(tunnels, "find_tunnel_program", lambda name: tunnels._program(name))
+        assert tunnels.tailscale_step() == step
+
+
+def test_signing_in_opens_only_pages_of_tailscale(program, monkeypatch):
+    opened = []
+    monkeypatch.setattr(tunnels, "open_page", opened.append)
+    page = "https://login.tailscale.com/a/0123abcd"
+    program(
+        TAILSCALE
+        % ("NeedsLogin", f"See https://evil.example\nTo authenticate, visit:\n\t{page}\n", 60)
+    )
+    sign_in = tunnels.TailscaleSignIn()
+    assert sign_in.start() == page and opened == [page]
+    sign_in.stop()
+    program(TAILSCALE % ("NeedsLogin", "Visit https://evil.example/login.tailscale.com/a/1", 0))
+    with pytest.raises(TunnelProblem, match="Start menu"):
+        tunnels.TailscaleSignIn().start()
+    assert opened == [page]
 
 
 def test_missing_program_says_how_to_install(monkeypatch):

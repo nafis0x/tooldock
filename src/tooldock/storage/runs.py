@@ -68,6 +68,23 @@ class RunStore:
                 (tokens, run_id),
             )
 
+    def last_tests(self, run_id: str, place: str) -> str | None:
+        """Return the newest earlier run of the same tests in the same folder, if it finished."""
+        with self.database.open() as db:
+            rows = db.execute(
+                "SELECT before.id, before.result FROM runs AS before JOIN runs AS this "
+                "ON before.connection_id = this.connection_id AND before.command = this.command "
+                "AND before.folder_id = this.folder_id WHERE this.id = ? AND before.id != this.id "
+                "AND before.status IN ('completed', 'failed') ORDER BY before.started DESC LIMIT 20",
+                (run_id,),
+            ).fetchall()
+        for row in rows:
+            result = json.loads(row["result"])
+            outcome = (result.get("tests") or {}).get("outcome")
+            if result.get("all_tests_in") == place and outcome in ("passed", "failed"):
+                return row["id"]
+        return None
+
     def still_running(self, run_id: str) -> bool:
         """Report that a run is alive. Returns False when someone asked to stop it."""
         with self.database.open() as db:

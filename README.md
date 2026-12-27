@@ -4,7 +4,7 @@
 
 ToolDock runs on your computer and connects to AI apps such as Claude Code. You choose a folder. Your AI can then find answers in your documents, with page numbers, and run commands and tests with short results.
 
-> **Early development.** Version 0.5 is tested mainly on Windows. Version 0.4 also passed its tests on Mac and Linux. There is no download yet, so build it from this repository. It is not on PyPI yet.
+> **Early development.** Version 0.6 is tested mainly on Windows. Version 0.5 also passed its tests and builds on Mac and Linux. There is no download yet, so build it from this repository. It is not on PyPI yet.
 
 ## What it does
 
@@ -13,7 +13,7 @@ ToolDock runs on your computer and connects to AI apps such as Claude Code. You 
 - Keeps page, slide and sheet numbers, so answers can be checked
 - Says when a page is a scan it cannot read, or when an Excel result is missing
 - Runs commands after you allow it once for a folder, and returns a short result, with the full log one request away
-- Counts pytest, Vitest, Jest and Playwright results exactly, and never calls an unfinished run passed
+- Counts pytest, Vitest, Jest and Playwright results exactly, says what changed since the last run, and never calls an unfinished run passed
 - Only opens folders you allow, never changes your documents and blocks common secret files
 - Shows about how many tokens and how much money it saved, and how long commands ran
 - Has a desktop app for everything, so no terminal is needed
@@ -35,9 +35,9 @@ Setup finds your AI apps, connects them and asks for a folder. Then restart your
 
 | AI app | Status |
 |---|---|
-| Codex | Used on a real project with version 0.4 |
+| Codex | Used on a real project with versions 0.4 and 0.5 |
 | Claude Code | Accepts the connection. Real use is still being tested |
-| Gemini CLI, VS Code, Claude Desktop | Settings are written and tested. Not tried in the real apps yet |
+| Gemini CLI, VS Code chat, Claude Desktop | Settings are written and tested. Not tried in the real apps yet |
 | Claude and ChatGPT in the browser | Sign-in follows their documentation. Not tried on the real websites yet |
 | Gemini in the browser | Experimental. Google limits custom apps to some users |
 
@@ -54,6 +54,8 @@ npm run installer
 
 The installer appears in `desktop/src-tauri/target/release/bundle/nsis`. It includes everything, so the computer that installs it does not need Python, Node or Rust. It is not signed yet, so Windows shows a warning.
 
+An update closes ToolDock. Afterwards, restart your AI apps. In VS Code, press Ctrl+Shift+P and choose **Reload Window**. Your chats stay. If your AI says "Transport closed", do the same.
+
 Closing the window keeps ToolDock in the tray, so it can ask you when an AI app needs a yes. Right-click the tray icon to quit.
 
 ## Run commands and tests
@@ -66,15 +68,17 @@ The first time an AI app wants to run a command in a folder, ToolDock asks you. 
 
 Claude, ChatGPT or Gemini in the browser can read folders you choose while ToolDock is open. They can never run commands or change files.
 
-Websites reach your computer through a tunnel, which you install yourself:
+In the desktop app, open **Websites** and follow the steps. The app gets the program it needs after you click a button:
 
-| Tunnel | Good to know |
+| Choice | Good to know |
 |---|---|
-| [Tailscale](https://tailscale.com/download) (recommended) | Keeps the same address, and Tailscale cannot read your documents. Needs a free account |
-| [Cloudflare quick tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/downloads/) | Needs no account, but the address changes each time. Cloudflare could technically read what is sent |
-| Your own | Any https address that forwards to `http://127.0.0.1:47823` |
+| **Try it now** | Uses [Cloudflare](https://github.com/cloudflare/cloudflared). Needs no account, but the address changes each time. Cloudflare could technically read what is sent |
+| **Use it every day** | Uses [Tailscale](https://tailscale.com/download). Keeps the same address, and Tailscale cannot read your documents. Needs a free account |
+| **My own web address** | Any https address that forwards to `http://127.0.0.1:47823` |
 
-In the desktop app, open **Websites** and follow the steps. In a terminal:
+If you use Claude, the Claude Desktop app is easier, because it needs none of this.
+
+In a terminal, install Tailscale or `cloudflared` yourself, then run:
 
 ~~~powershell
 tooldock browser D:\Reports --tunnel tailscale

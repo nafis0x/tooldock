@@ -20,6 +20,8 @@ ToolDock listens only on 127.0.0.1. The tunnel program is the only way in, and i
 | Cloudflare Quick Tunnel | Changes at every start. No account | Cloudflare handles the encryption, so it could |
 | The user's own | Up to the user | Depends on the tunnel |
 
+The desktop app can get these programs after the user clicks a button. For Cloudflare, it downloads one fixed version from Cloudflare's release page and compares the program with the SHA-256 sum written in ToolDock's own code. Anything else is thrown away and never started. Tailscale is installed by `winget`, which does its own check, and Windows asks the user for permission. ToolDock opens Tailscale's sign-in page only if the address starts with `https://login.tailscale.com/`.
+
 ## Sign-in
 
 Websites use OAuth with dynamic registration and PKCE, as their documentation requires.

@@ -121,6 +121,7 @@ function Details({ item, version, go, price, onStop, onDelete }: { item: Run; ve
       <p>{item.app}, {when}{item.exit_code ? `, exit code ${item.exit_code}` : ""}</p>
       {finished && <Facts run={item} price={price} />}
       {item.tests && <p><strong>{testText(item.tests)}</strong></p>}
+      {item.tests?.since_last_run && <p>{changeText(item.tests.since_last_run)}</p>}
       {item.tests?.slowest && (
         <p>Slowest: {item.tests.slowest.map((test) => `${test.test_id} (${duration(test.seconds)})`).join(", ")}</p>
       )}
@@ -156,13 +157,18 @@ function Facts({ run, price }: { run: Run; price: Price }) {
   return (
     <dl className="facts">
       {seconds !== null && <div><dt>Time</dt><dd>{duration(seconds)}</dd></div>}
-      {!!full && <div><dt>Full size</dt><dd>{number(full)} tokens</dd></div>}
-      {sent !== null && <div><dt>Sent to AI</dt><dd>{number(sent)} tokens</dd></div>}
+      {!!full && <div><dt>Without ToolDock</dt><dd>{number(full)} tokens</dd></div>}
+      {sent !== null && <div><dt>With ToolDock</dt><dd>{number(sent)} tokens</dd></div>}
       {percent !== null && full && sent !== null && (
         <div className="good"><dt>Saved</dt><dd>{percent}%, about {number(full - sent)} tokens ({cost(full - sent, price)})</dd></div>
       )}
     </dl>
   );
+}
+
+function changeText({ fixed, new_failures: broken, still_failing: still }: { fixed: number; new_failures: number; still_failing: number }): string {
+  const parts = [fixed && `${fixed} fixed`, broken && `${broken} new ${broken === 1 ? "failure" : "failures"}`, still && `${still} still failing`];
+  return `Since the last run: ${parts.filter(Boolean).join(", ")}`;
 }
 
 function testText(tests: NonNullable<Run["tests"]>): string {

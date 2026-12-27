@@ -10,7 +10,8 @@ from tooldock.errors import APPROVAL_DENIED, INVALID_INPUT, ToolDockError
 from tooldock.permissions.commands import needs_answer, unknown_run
 from tooldock.terminal import reports
 from tooldock.terminal.logs import excerpt, last_lines, problem_lines, read_lines
-from tooldock.terminal.programs import check_batch_arguments, find_program
+from tooldock.terminal.programs import check_batch_arguments, check_environment, find_program
+from tooldock.terminal.redact import Redactor
 from tooldock.terminal.review import command_text
 from tooldock.terminal.runner import Plan, read_failures
 from tooldock.tokens import cut_to_tokens, estimate_tokens
@@ -36,6 +37,11 @@ class RunArguments(Arguments):
         default_factory=list,
         max_length=100,
         description="Only these tests, using IDs from a result",
+    )
+    environment: dict[str, Word] = Field(
+        default_factory=dict,
+        max_length=50,
+        description='Extra environment variables, such as {"CI": "1"}. No need for a shell',
     )
     background: bool = Field(False, description="Only for servers. Not for tests or builds")
     time_limit_minutes: int = Field(
@@ -78,7 +84,12 @@ def terminal_run(box, arguments: RunArguments) -> Result:
             tool, arguments.command, place, report, arguments.test_ids
         )
     check_batch_arguments(program, words)
-    _get_permission(box, folder, place, arguments.command)
+    check_environment(arguments.environment)
+    shown_as = command_text(arguments.command)
+    if arguments.environment:
+        settings = [f"{name}={value}" for name, value in arguments.environment.items()]
+        shown_as = f"{Redactor().clean_text(command_text(settings))} {shown_as}"
+    _get_permission(box, folder, place, arguments.command, shown_as)
     minutes = arguments.time_limit_minutes or (60 if arguments.background else 10)
     plan = Plan(
         box.connection_id,
@@ -86,11 +97,12 @@ def terminal_run(box, arguments: RunArguments) -> Result:
         place,
         program,
         words,
-        command_text(arguments.command),
+        shown_as,
         time_limit=minutes * 60,
         test_tool=tool,
         report_name=report_name,
-        environment=reports.report_environment(tool, report),
+        environment={**arguments.environment, **reports.report_environment(tool, report)},
+        chosen_tests=bool(arguments.test_ids),
     )
     box.runner.start(run_id, plan)
     left = max(WAIT_SECONDS - (time.monotonic() - began), 1)
@@ -103,7 +115,7 @@ def terminal_run(box, arguments: RunArguments) -> Result:
     return result
 
 
-def _get_permission(box, folder, place, command: list[str]) -> None:
+def _get_permission(box, folder, place, command: list[str], shown_as: str) -> None:
     """Return when the user allowed commands in this folder. Only the first command asks."""
     subfolder = place.relative_to(folder.path).as_posix()
     ask = (box.connection_id, folder.id, "" if subfolder == "." else subfolder, command)
@@ -119,7 +131,7 @@ def _get_permission(box, folder, place, command: list[str]) -> None:
                 return
     except ToolDockError as error:
         if error.code == APPROVAL_DENIED:
-            box.runs.add_blocked(box.connection_id, folder.id, command_text(command))
+            box.runs.add_blocked(box.connection_id, folder.id, shown_as)
         raise
     raise needs_answer()
 
@@ -215,6 +227,9 @@ def _summary(box, run: dict, max_tokens: int) -> Result:
         data["tests"] = {name: value for name, value in tests.items() if value}
         if tests.get("slowest"):
             data["tests"]["slowest"] = tests["slowest"][0]
+        if tests.get("since_last_run"):
+            changes = tests["since_last_run"]
+            data["tests"]["since_last_run"] = {name: n for name, n in changes.items() if n}
         failures = read_failures(folder)
         if failures:
             data["failures"] = [

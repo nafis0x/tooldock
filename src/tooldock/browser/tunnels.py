@@ -10,20 +10,23 @@ import subprocess
 import sys
 import threading
 import time
+import webbrowser
 from collections import deque
 from urllib.parse import urlsplit
 
+from tooldock.browser.programs import own_cloudflared
 from tooldock.errors import INVALID_INPUT, ToolDockError
 from tooldock.system.paths import data_folder
 from tooldock.system.processes import LimitedProcess
 
 START_SECONDS = 45
 KNOWN_SECONDS = 20
+APPROVE_SECONDS = 300  # Time for the user to say yes on a page of Tailscale.
 PUBLIC_NAME_SERVER = ("1.1.1.1", 53)  # Cloudflare's own, so it learns nothing new from this.
 CLOUDFLARE_ADDRESS = re.compile(r"https://[a-z0-9-]+\.trycloudflare\.com")
 CLOUDFLARE_READY = "Registered tunnel connection"
 TAILSCALE_READY = "Available on the internet"
-TAILSCALE_SETUP = re.compile(r"https://login\.tailscale\.com/\S+")
+TAILSCALE_PAGE = re.compile(r"https://login\.tailscale\.com/[A-Za-z0-9/?=&_.%-]+")
 PLACES = {
     "cloudflared": [
         r"%ProgramFiles(x86)%\cloudflared\cloudflared.exe",
@@ -53,6 +56,8 @@ class TunnelProblem(ToolDockError):
 
 def find_tunnel_program(name: str) -> str | None:
     """Look in PATH and in the usual install folders, because a new install changes PATH only later."""
+    if name == "cloudflared" and own_cloudflared().is_file():
+        return str(own_cloudflared())
     found = shutil.which(name)
     if found and os.path.isabs(found):
         return found
@@ -143,37 +148,93 @@ class TailscaleTunnel(Tunnel):
 
     def start(self) -> str:
         program = _program("tailscale")
-        address = self._address(program)
+        address = _tailscale_address(program)
+        if address is None:
+            raise TunnelProblem("Tailscale is not connected. Open Tailscale and sign in.")
         # Without --bg, the funnel ends together with this process.
         self._run([program, "funnel", f"http://127.0.0.1:{self.port}"])
+        self._let_user_approve()
         self._wait_for(TAILSCALE_READY)
         return address
 
-    def _address(self, program: str) -> str:
-        flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-        try:
-            answer = subprocess.run(
-                [program, "status", "--json"],
-                stdin=subprocess.DEVNULL, capture_output=True, timeout=15, creationflags=flags, check=False,
-            )  # fmt: skip
-            status = json.loads(answer.stdout)
-        except (OSError, ValueError, subprocess.TimeoutExpired) as error:
-            raise TunnelProblem("Tailscale does not answer. Open Tailscale and sign in.") from error
-        name = str((status.get("Self") or {}).get("DNSName") or "").rstrip(".")
-        if status.get("BackendState") != "Running" or not name:
-            raise TunnelProblem("Tailscale is not connected. Open Tailscale and sign in.")
-        return f"https://{name}"
+    def _let_user_approve(self) -> None:
+        """The first time, Tailscale asks on a web page. Open it and wait for the user."""
+        page = None
+        deadline = time.monotonic() + START_SECONDS
+        while time.monotonic() < deadline and self.is_running():
+            text = "".join(list(self._lines))
+            if TAILSCALE_READY in text:
+                return
+            if page is None and (page := TAILSCALE_PAGE.search(text)):
+                open_page(page[0])
+                deadline = time.monotonic() + APPROVE_SECONDS
+            time.sleep(0.2)
 
     def _explain(self, text: str) -> None:
-        setup = TAILSCALE_SETUP.search(text)
-        if setup:
-            raise TunnelProblem(
-                f"Tailscale Funnel is off for your account. Turn it on here: {setup[0]}"
-            )
+        page = TAILSCALE_PAGE.search(text)
+        if page:
+            raise TunnelProblem(f"Tailscale needs your yes first. Open this page: {page[0]}")
         if "already" in text or "foreground" in text:
             raise TunnelProblem(
                 "Tailscale already shares something at this address. Stop that first."
             )
+
+
+def open_page(address: str) -> None:
+    """Open a web page in the user's browser."""
+    webbrowser.open(address)
+
+
+def _tailscale_status(program: str) -> dict:
+    flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+    try:
+        answer = subprocess.run(
+            [program, "status", "--json"],
+            stdin=subprocess.DEVNULL, capture_output=True, timeout=15, creationflags=flags, check=False,
+        )  # fmt: skip
+        status = json.loads(answer.stdout)
+        return status if isinstance(status, dict) else {}
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return {}
+
+
+def _tailscale_address(program: str) -> str | None:
+    """Return this computer's address, or None while Tailscale is not signed in."""
+    status = _tailscale_status(program)
+    name = str((status.get("Self") or {}).get("DNSName") or "").rstrip(".")
+    return f"https://{name}" if status.get("BackendState") == "Running" and name else None
+
+
+def tailscale_step() -> str:
+    """Return what the user has to do next: install, sign_in or nothing (ready)."""
+    program = find_tunnel_program("tailscale")
+    if program is None:
+        return "install"
+    return "ready" if _tailscale_address(program) else "sign_in"
+
+
+class TailscaleSignIn(Tunnel):
+    """Opens Tailscale's own sign-in page. ToolDock never sees the account."""
+
+    def __init__(self):
+        super().__init__(0)
+
+    def start(self) -> str:
+        program = _program("tailscale")
+        self._run([program, "up"])
+        deadline = time.monotonic() + START_SECONDS
+        while time.monotonic() < deadline:
+            page = TAILSCALE_PAGE.search("".join(list(self._lines)))
+            page = page or TAILSCALE_PAGE.search(str(_tailscale_status(program).get("AuthURL")))
+            if page:
+                open_page(page[0])
+                return page[0]
+            if _tailscale_address(program):
+                return ""  # It was signed in already, and only had to connect.
+            if not self.is_running():
+                break
+            time.sleep(0.5)
+        raise TunnelProblem("Open Tailscale from the Start menu and sign in there.")
 
 
 class OwnTunnel(Tunnel):

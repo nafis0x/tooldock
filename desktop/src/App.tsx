@@ -2,13 +2,13 @@ import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { type AppState, engine, onEvent, restartEngine } from "./engine";
 import { Activity } from "./screens/Activity";
 import { Apps } from "./screens/Apps";
-import { Approvals } from "./screens/Approvals";
 import { Folders } from "./screens/Folders";
 import { Home } from "./screens/Home";
 import { Savings } from "./screens/Savings";
 import { Settings } from "./screens/Settings";
 import { Websites } from "./screens/Websites";
 import { Welcome } from "./screens/Welcome";
+import { Questions } from "./Questions";
 import { Button, Icon, type IconName, Notice } from "./ui";
 
 export interface ScreenProps {
@@ -16,6 +16,8 @@ export interface ScreenProps {
   reload: () => Promise<void>;
   /** Opens another screen. */
   go: (screen: string) => void;
+  /** Shows the questions that the user wanted to answer later. */
+  ask: () => void;
 }
 
 const SCREENS: { name: string; icon: IconName; view: (props: ScreenProps) => ReactNode }[] = [
@@ -23,7 +25,6 @@ const SCREENS: { name: string; icon: IconName; view: (props: ScreenProps) => Rea
   { name: "AI apps", icon: "apps", view: Apps },
   { name: "Websites", icon: "website", view: Websites },
   { name: "Folders", icon: "folder", view: Folders },
-  { name: "Approvals", icon: "approve", view: Approvals },
   { name: "Activity", icon: "activity", view: Activity },
   { name: "Savings", icon: "savings", view: Savings },
   { name: "Settings", icon: "settings", view: Settings },
@@ -34,6 +35,7 @@ export default function App() {
   const [problem, setProblem] = useState<string | null>(null);
   const [current, setCurrent] = useState("Home");
   const [settingUp, setSettingUp] = useState(false);
+  const [later, setLater] = useState<number[]>([]); // Questions the user will answer later.
 
   const reload = useCallback(async () => {
     try {
@@ -68,7 +70,7 @@ export default function App() {
     );
   }
   if (settingUp) {
-    return <Welcome state={state} reload={reload} go={setCurrent} onDone={() => setSettingUp(false)} />;
+    return <Welcome state={state} reload={reload} go={setCurrent} ask={() => {}} onDone={() => setSettingUp(false)} />;
   }
   const View = SCREENS.find((screen) => screen.name === current)!.view;
   const broken = state.apps.filter((app) => app.connected && app.problem).length;
@@ -78,8 +80,8 @@ export default function App() {
         <p className="wordmark">ToolDock</p>
         <ul>
           {SCREENS.map(({ name, icon }) => {
-            const count = name === "Approvals" ? state.waiting.length : name === "AI apps" ? broken : 0;
-            const what = name === "Approvals" ? "waiting" : "with a problem";
+            const count = name === "Home" ? state.waiting.length : name === "AI apps" ? broken : 0;
+            const what = name === "Home" ? "waiting for your answer" : "with a problem";
             return (
               <li key={name}>
                 <button type="button" aria-current={name === current ? "page" : undefined} onClick={() => setCurrent(name)}>
@@ -94,7 +96,8 @@ export default function App() {
       </nav>
       <main>
         {problem && <EngineProblem text={problem} reload={reload} />}
-        <View key={current} state={state} reload={reload} go={setCurrent} />
+        <Questions state={state} reload={reload} later={later} onLater={(id) => setLater([...later, id])} />
+        <View key={current} state={state} reload={reload} go={setCurrent} ask={() => setLater([])} />
       </main>
     </div>
   );

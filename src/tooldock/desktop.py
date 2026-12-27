@@ -14,7 +14,7 @@ from pathlib import Path
 from pydantic import ConfigDict, TypeAdapter, ValidationError, validate_call
 
 from tooldock.browser.access import OWN_PORT, BrowserAccess
-from tooldock.browser.tunnels import INSTALL, installed
+from tooldock.browser.tunnels import installed, open_page, tailscale_step
 from tooldock.connect.apps import APPS, COMMAND_LINE, TITLES
 from tooldock.connect.doctor import check_setup, entry_problem
 from tooldock.connect.manage import Manager
@@ -23,6 +23,7 @@ from tooldock.connect.setup import is_broad
 from tooldock.errors import INTERNAL_ERROR, INVALID_INPUT, ToolDockError
 from tooldock.storage.runs import RunStore
 from tooldock.system.log import log_error
+from tooldock.system.program import own_version
 from tooldock.terminal.logs import read_lines
 from tooldock.terminal.review import command_text
 from tooldock.terminal.runner import read_failures
@@ -34,6 +35,12 @@ from tooldock.usage.report import usage_report
 CHECK_SECONDS = 0.5
 TUNNEL_SETTING = "browser_tunnel"  # The tunnel to start again when ToolDock opens.
 LOG_LINES = 500
+SITES = {
+    "claude": "https://claude.ai/customize/connectors",
+    "chatgpt": "https://chatgpt.com/",
+    "gemini": "https://gemini.google.com/",
+    "tailscale": "https://tailscale.com/download",
+}
 STRICT = ConfigDict(strict=True)
 
 
@@ -51,6 +58,7 @@ class DesktopActions:
                 self.answer, self.set_price, self.recent_runs, self.run_log, self.stop_run,
                 self.delete_run, self.clear_runs, self.usage, self.set_recording, self.clear_usage,
                 self.set_export_folder, self.check, self.browser_on, self.browser_off, self.pair,
+                self.install_tunnel, self.tailscale_step, self.tailscale_sign_in, self.open_site,
                 self.cancel_pairing, self.set_website_folder, self.disconnect_website,
             )
         }  # fmt: skip
@@ -72,6 +80,10 @@ class DesktopActions:
                     "installed": app.is_installed(),
                     "connected": row is not None,
                     "opened": row is not None and row["opened_at"] is not None,
+                    "needs_restart": row is not None
+                    and row["opened_at"] is not None
+                    and row["opened_version"] != own_version(),
+                    "restart_steps": app.restart_steps,
                     "problem": entry_problem(row) if row else None,
                     "last_used": last_used.get(name),
                     "month": month["apps"].get(name),
@@ -81,6 +93,7 @@ class DesktopActions:
         return {
             "apps": apps,
             "folders": self._folders(connections),
+            "version": own_version(),
             "waiting": waiting_commands(self.manager),
             "price": month["price"],
             "models": MODELS,
@@ -97,7 +110,7 @@ class DesktopActions:
             "address": f"{self.browser.address}/mcp" if self.browser.address else "",
             "problem": self.browser.problem,
             "installed": installed(),
-            "install_commands": INSTALL if sys.platform == "win32" else {},
+            "progress": self.browser.progress,
             "own_port": OWN_PORT,
             "pairing": {"code": pairing.shown, "expires": pairing.expires} if pairing else None,
             "websites": [
@@ -188,6 +201,24 @@ class DesktopActions:
         # A quick tunnel gets a new address each time, so starting it again would not help anyone.
         keep = "" if kind == "cloudflare" else json.dumps([kind, address])
         self.manager.database.save_setting(TUNNEL_SETTING, keep)
+        return {}
+
+    def install_tunnel(self, kind: str) -> dict:
+        self.browser.install(kind)
+        return {}
+
+    def tailscale_step(self) -> dict:
+        return {"step": tailscale_step()}
+
+    def tailscale_sign_in(self) -> dict:
+        self.browser.sign_in()
+        return {}
+
+    def open_site(self, site: str) -> dict:
+        """Open one of a few known pages in the user's browser."""
+        if site not in SITES:
+            raise ToolDockError(INVALID_INPUT, "Unknown page.")
+        open_page(SITES[site])
         return {}
 
     def browser_off(self) -> dict:

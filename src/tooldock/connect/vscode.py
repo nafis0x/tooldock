@@ -2,13 +2,14 @@
 
 from pathlib import Path
 
-from tooldock.connect.app import App, roaming_folder
+from tooldock.connect.app import RELOAD_VSCODE, App, roaming_folder
 
 
 class VsCode(App):
     name = "vscode"
-    title = "VS Code"
+    title = "VS Code chat"
     section = "servers"
+    restart_steps = (RELOAD_VSCODE,)
     after_connecting = "Reload VS Code, then start ToolDock from the MCP servers list if asked."
 
     def settings_path(self) -> Path:

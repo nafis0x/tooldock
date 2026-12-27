@@ -6,7 +6,7 @@ import re
 import tomllib
 from pathlib import Path
 
-from tooldock.connect.app import ENTRY_NAME, App
+from tooldock.connect.app import ENTRY_NAME, IN_TERMINAL, RELOAD_VSCODE, App
 from tooldock.connect.settings_file import ManualStepNeeded, write_text
 
 OUR_TABLE = re.compile(
@@ -18,6 +18,7 @@ class Codex(App):
     name = "codex"
     title = "Codex"
     after_connecting = "Start a new Codex session to load ToolDock."
+    restart_steps = (RELOAD_VSCODE, IN_TERMINAL)
 
     def settings_path(self) -> Path:
         return Path(os.environ.get("CODEX_HOME", Path.home() / ".codex")) / "config.toml"

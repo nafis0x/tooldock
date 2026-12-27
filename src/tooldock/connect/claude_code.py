@@ -6,7 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from tooldock.connect.app import ENTRY_NAME, App, start_command
+from tooldock.connect.app import ENTRY_NAME, IN_TERMINAL, RELOAD_VSCODE, App, start_command
 from tooldock.connect.settings_file import ManualStepNeeded
 
 UNSAFE_IN_BATCH = set('&|<>^%"!')
@@ -16,6 +16,7 @@ class ClaudeCode(App):
     name = "claude-code"
     title = "Claude Code"
     after_connecting = "Start a new Claude Code session to load ToolDock."
+    restart_steps = (RELOAD_VSCODE, IN_TERMINAL)
 
     def settings_path(self) -> Path:
         return Path(os.environ.get("CLAUDE_CONFIG_DIR", Path.home())) / ".claude.json"

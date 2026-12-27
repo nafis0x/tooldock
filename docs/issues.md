@@ -8,23 +8,29 @@ Problems we found while using ToolDock.
 |---|---|---|---|
 | 1 | The app says "Connected" too early | Medium | Fixed in v0.5 |
 | 2 | Setup picks every AI app for you | High | Fixed in v0.5 |
-| 3 | The app does not say which account is used | Low | Open |
+| 3 | The app does not say which account is used | Low | Fixed in v0.6 |
 | 4 | "Last used today" can be wrong | Medium | Fixed in v0.5 |
-| 5 | The name "VS Code" is not clear | Low | Open |
+| 5 | The name "VS Code" is not clear | Low | Fixed in v0.6 |
 | 6 | The AI may not use ToolDock | High | Test again |
 | 7 | Setup promises too much about privacy | High | Fixed in v0.5 |
 | 8 | The app does not tell you when a command is blocked | High | Fixed in v0.5 |
-| 9 | Savings can show a loss | High | Test again |
+| 9 | Savings can show a loss | High | Fixed in v0.5 |
 | 10 | The list of files is too long | Medium | Fixed in v0.5 |
 | 11 | ToolDock asks for approval too many times | High | Fixed in v0.5 |
 | 12 | After you approve, nothing starts | High | Fixed in v0.5 |
 | 13 | Activity does not show how long a command took or what it saved | High | Fixed in v0.5 |
 | 14 | Browser tests (Playwright) have no short result | Medium | Fixed in v0.5 |
 | 15 | The AI asks "is it done?" too many times | Medium | Fixed in v0.5 |
-| 16 | Codex checks every ToolDock call, which makes it slow | High | Test again |
+| 16 | Codex checks every ToolDock call, which makes it slow | High | Fixed in v0.5 |
 | 17 | ToolDock misses some test commands | Medium | Fixed in v0.5 |
-| 18 | ToolDock does not compare two test runs | Low | Idea |
+| 18 | ToolDock does not compare two test runs | Low | Fixed in v0.6 |
 | 19 | Users cannot easily see how much ToolDock helps them | High | Fixed in v0.5 |
+| 20 | An update disconnects the AI apps | High | Fixed in v0.5.1 |
+| 21 | Open chats stop working after an update, and the message is not clear enough | High | Fixed in v0.6 |
+| 22 | The main card on Home is hard to understand | High | Fixed in v0.6 |
+| 23 | The Approvals page is not needed anymore | Medium | Fixed in v0.6 |
+| 24 | Websites are too hard to set up for people who are not technical | High | Test again |
+| 25 | Tests started through PowerShell have no short result | Medium | Fixed in v0.6 |
 
 Found on 2026-12-27 in v0.4.0 on Windows 11.
 
@@ -35,6 +41,9 @@ Some fixes are a little different from the plan below:
   because the AI needs them to ask the first time.
 - **Issue 14 and 17:** There is now one tool for commands and tests. It finds out by itself if a command runs tests.
 - **Issue 15:** Now the AI is told to use the background only for servers.
+- **Issue 21:** ToolDock cannot see if an AI is still working, so it always says that a restart stops that work.
+- **Issue 24:** "Try it now" is tested with Cloudflare. Installing Tailscale and signing in are tested only with a stand-in program.
+  Nobody has connected the real Claude, ChatGPT or Gemini website yet. The app shows steps in words, without pictures.
 
 **Measured after the fixes, with our own test program and no real AI:**
 
@@ -44,6 +53,17 @@ Some fixes are a little different from the plan below:
 | File list of the same real folder | 2,375 tokens | 496 tokens |
 | Answer for a test run that passed | about 50 tokens | about 35 tokens |
 | Tools that Codex can use without a check | 0 of 11 | 7 of 10 |
+
+**Measured with Codex on the same real project:**
+
+| Codex session | v0.4 | v0.5 |
+|---|---|---|
+| Sent to AI | 18,119 tokens | 2,629 tokens |
+| Full size | 30,363 tokens | 10,396 tokens |
+| Saved | 40% | 75% |
+| Safety checks by Codex | 41, about 3 minutes | 5, about 17 seconds |
+
+The two sessions were not exactly the same work. In v0.5, Codex was told to use only ToolDock, so issue 6 still needs a test.
 
 ToolDock does not save tokens for quiet commands. When we ran our own tests with `pytest -q`, the full output was only 2 lines.
 There, ToolDock used more tokens than it saved. It helps with long output: browser tests, builds, failures and documents.
@@ -311,6 +331,102 @@ Show the numbers in other places too:
 **Done when:** A new user can open ToolDock and see in 5 seconds how much it helped.
 
 **Code:** new `desktop/src/screens/Home.tsx`, `desktop/src/App.tsx`, `src/tooldock/usage/report.py`, `src/tooldock/desktop.py`
+
+## 20. An update disconnects the AI apps
+
+**Problem:** When we updated from v0.4 to v0.5, ToolDock disconnected every AI app and deleted the list in Activity.
+The installer first offers to uninstall the old version. That ran the full uninstall, which is only for users who want to remove ToolDock.
+Our tests did not try an update.
+
+**Fix:** The uninstaller now sees that it is part of an update, and keeps the connections, folders and history.
+GitHub now tests an update for every change.
+
+**The first update to v0.5.1** still runs the old uninstaller. Choose "Do not uninstall" in the installer.
+
+**Code:** `desktop/src-tauri/installer.nsh`, `.github/workflows/desktop.yml`
+
+## 21. Open chats stop working after an update, and the message is not clear enough
+
+**Problem:** An update must close ToolDock, so AI apps that are already open lose their connection.
+Codex then says "Transport closed". Users do not know what this means or what to do.
+ToolDock cannot connect again by itself, because the AI app starts it. Restarting only ToolDock does not help.
+
+v0.5.1 says "Start a new chat in your AI apps". This was not clear enough. In our test, the user kept the old chat, and it still did not work.
+
+**Fix:** Show clear steps for each connected AI app. Say that the user can keep the chat.
+
+> **ToolDock was updated. Restart your AI apps to use it again.**
+>
+> - **Codex or Claude Code in VS Code:** Press Ctrl+Shift+P, type "Reload Window" and press Enter. Then open your chat again.
+> - **Claude Code or Gemini CLI in a terminal:** Close it and start it again.
+> - **Claude Desktop:** Quit it and open it again.
+>
+> If your AI says "Transport closed", it means the same thing: restart the AI app.
+
+- Show this message in the installer too, before it closes ToolDock.
+- Warn that a restart stops work that the AI is still doing.
+- Keep the message on Home until each app has opened ToolDock again. Then show "Codex is connected again".
+- Show the same steps under "Help" on the AI apps screen, so users can find them later.
+
+**Before building:** Check that these steps really work in each app. "Reload Window" works with Codex, and the user could keep the chat.
+
+**Code:** `desktop/src/App.tsx`, `desktop/src/screens/Apps.tsx`, `desktop/src-tauri/installer.nsh`
+
+## 22. The main card on Home is hard to understand
+
+**Problem:** The card says "49% less for your AI to read", "Sent to AI" and "Not sent". Many users do not know what a token is,
+and "Not sent" sounds like something went wrong.
+
+**Fix:** Show a simple before and after:
+
+> **ToolDock saved you 20,011 tokens**
+>
+> Without ToolDock: 40,759 (long bar)
+>
+> With ToolDock: 20,748 (short bar)
+>
+> Your AI read about half as much. Tokens are small pieces of text that an AI reads. Fewer tokens cost less.
+
+Use the same words on the Savings screen.
+
+**Code:** `desktop/src/screens/Home.tsx`, `desktop/src/screens/Savings.tsx`
+
+## 23. The Approvals page is not needed anymore
+
+**Problem:** ToolDock now asks only once for each AI app and folder. The page is empty almost all the time.
+
+**Fix:** Remove it from the menu. Show the question on top of every screen when an AI app asks, with "Allow" and "Don't allow".
+Keep the Windows notification. Folders already shows every permission, and the user can change it there.
+
+**Code:** `desktop/src/App.tsx`, `desktop/src/screens/Approvals.tsx`, `desktop/src/screens/Home.tsx`
+
+## 24. Websites are too hard to set up for people who are not technical
+
+**Problem:** The user must choose a "tunnel", copy a command and run it in a terminal.
+
+**Fix:** Do not use the word "tunnel". Offer two choices, and let ToolDock install what is needed after one click:
+
+- **Try it now:** ToolDock downloads Cloudflare's free program and checks that it is the real one. No account is needed.
+  The address changes after each restart, so the user must add it to the website again. Cloudflare could technically read what is sent.
+- **Use it every day:** ToolDock installs Tailscale and shows each step. It needs a free account, but the address stays the same.
+  Tailscale cannot read the documents.
+
+Before that, say: "Using Claude? The Claude Desktop app works without this setup."
+
+ToolDock cannot add itself to the website. The user must still paste the address there and type the code. Show pictures for that.
+
+**Check first:** We have not tested Tailscale or the real websites yet. Test both by hand before building the easy version.
+
+**Code:** `desktop/src/screens/Websites.tsx`, `src/tooldock/browser/tunnels.py`
+
+## 25. Tests started through PowerShell have no short result
+
+**Problem:** Codex must set the place of the test browser, so it starts Playwright through PowerShell.
+ToolDock then does not see that it is a test. The AI got 1,067 tokens instead of about 60.
+
+**Fix:** Let the AI give settings such as `CHROMIUM_PATH` together with the command. Then it does not need PowerShell.
+
+**Code:** `src/tooldock/terminal_tools.py`, `src/tooldock/terminal/runner.py`
 
 # Test by hand
 

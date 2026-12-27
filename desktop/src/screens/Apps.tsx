@@ -2,11 +2,13 @@ import { useState } from "react";
 import type { ScreenProps } from "../App";
 import { type AiApp, type ConnectResult, engine } from "../engine";
 import { cost, number } from "../format";
+import { Steps } from "../Restart";
 import { Button, Confirm, Notice, Screen, useWork } from "../ui";
 
 export function Apps({ state, reload }: ScreenProps) {
   const [results, setResults] = useState<Record<string, ConnectResult>>({});
   const [leaving, setLeaving] = useState<string | null>(null);
+  const [helping, setHelping] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const { run, message } = useWork(reload);
 
@@ -27,7 +29,7 @@ export function Apps({ state, reload }: ScreenProps) {
   // Connected apps come first. Apps that are not installed come last.
   const order = [...state.apps].sort((a, b) => rank(a) - rank(b));
   return (
-    <Screen title="AI apps" intro="Each app has its own permissions. Disconnecting one leaves the others alone.">
+    <Screen title="AI apps" intro="ToolDock uses the account you are signed in to in each app. What an app reads goes to that account.">
       {message}
       {note && <Notice kind="warning" onClose={() => setNote(null)}>{note}</Notice>}
       <ul className="rows">
@@ -42,9 +44,19 @@ export function Apps({ state, reload }: ScreenProps) {
                   {saved(app) > 0 && <p>Saved about {number(saved(app))} tokens this month ({cost(saved(app), state.price)})</p>}
                 </div>
                 {app.connected && app.problem && <Button kind="primary" work={() => connect(app.name)}>Repair</Button>}
+                {app.connected && !app.problem && (
+                  <Button aria-expanded={helping === app.name} aria-label={`Help with ${app.title}`} onClick={() => setHelping(helping === app.name ? null : app.name)}>Not working?</Button>
+                )}
                 {app.connected && <Button onClick={() => setLeaving(app.name)}>Disconnect</Button>}
                 {!app.connected && app.installed && <Button kind="primary" work={() => connect(app.name)}>Connect</Button>}
               </div>
+              {helping === app.name && (
+                <Notice onClose={() => setHelping(null)}>
+                  <p><strong>First, restart {app.title}.</strong></p>
+                  <Steps apps={[app]} />
+                  <p>If that does not help, disconnect {app.title} here and connect it again.</p>
+                </Notice>
+              )}
               {leaving === app.name && (
                 <Confirm yes={`Disconnect ${app.title}`} onYes={() => disconnect(app.name)} onNo={() => setLeaving(null)}>
                   <p>{app.title} can no longer use ToolDock or your folders with it.</p>
@@ -83,6 +95,7 @@ function status(app: AiApp): string {
   if (!app.connected) return "Not connected";
   if (app.problem) return `Needs repair: ${app.problem}`;
   if (!app.opened) return `Added. ${app.next_step}`;
+  if (app.needs_restart) return "Restart it to use ToolDock again";
   if (!app.last_used) return "Connected. Not used yet";
   const today = new Date().toLocaleDateString("sv");
   if (app.last_used === today) return "Connected. Last used today";

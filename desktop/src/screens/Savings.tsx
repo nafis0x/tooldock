@@ -38,7 +38,7 @@ export function Savings({ state }: ScreenProps) {
           {period !== "day" && <Chart usage={usage} period={period} when={when} />}
           <table className="numbers">
             <caption>By AI app</caption>
-            <thead><tr><th scope="col">AI app</th><th scope="col">Requests</th><th scope="col">Full size</th><th scope="col">Sent to AI</th><th scope="col">Saved</th></tr></thead>
+            <thead><tr><th scope="col">AI app</th><th scope="col">Requests</th><th scope="col">Without ToolDock</th><th scope="col">With ToolDock</th><th scope="col">Saved</th></tr></thead>
             <tbody>
               {usage.apps.map((app) => (
                 <tr key={app.title}><th scope="row">{app.title}</th><td>{number(app.calls)}</td><td>{number(app.full_tokens)}</td><td>{number(app.sent_tokens)}</td><td>{number(app.full_tokens - app.sent_tokens)}</td></tr>
@@ -65,7 +65,7 @@ function Parts({ usage }: { usage: Usage }) {
   return (
     <table className="numbers">
       <caption>What saved tokens</caption>
-      <thead><tr><th scope="col">Part</th><th scope="col">Full size</th><th scope="col">Sent to AI</th><th scope="col">Saved</th><th scope="col">Money</th></tr></thead>
+      <thead><tr><th scope="col">Part</th><th scope="col">Without ToolDock</th><th scope="col">With ToolDock</th><th scope="col">Saved</th><th scope="col">Money</th></tr></thead>
       <tbody>
         {row("Documents", documents.full_tokens, documents.sent_tokens)}
         {row("Commands and tests", commands.full_tokens, commands.sent_tokens)}
@@ -79,7 +79,7 @@ function Parts({ usage }: { usage: Usage }) {
 function headline(usage: Usage): string {
   const amount = number(Math.abs(usage.saved_tokens));
   if (usage.saved_tokens < 0) return `ToolDock used about ${amount} more tokens than it saved.`;
-  return `About ${amount} tokens saved${usage.saved_percent === null ? "" : `, ${usage.saved_percent}% less to read`}.`;
+  return `ToolDock saved you about ${amount} tokens${usage.saved_percent === null ? "" : `. Your AI had ${usage.saved_percent}% less to read`}.`;
 }
 
 function Chart({ usage, period, when }: { usage: Usage; period: "month" | "year"; when: string }) {
@@ -95,13 +95,13 @@ function Chart({ usage, period, when }: { usage: Usage; period: "month" | "year"
   return (
     <figure className="chart">
       <figcaption>
-        <span className="key"><i className="sent" /> Sent to AI</span>
-        <span className="key"><i className="saved" /> Not sent</span>
+        <span className="key"><i className="sent" /> With ToolDock</span>
+        <span className="key"><i className="saved" /> Saved</span>
         <Button onClick={() => setAsTable(!asTable)}>{asTable ? "Show chart" : "Show table"}</Button>
       </figcaption>
       {asTable ? (
         <table className="numbers">
-          <thead><tr><th scope="col">{period === "year" ? "Month" : "Day"}</th><th scope="col">Full size</th><th scope="col">Sent to AI</th></tr></thead>
+          <thead><tr><th scope="col">{period === "year" ? "Month" : "Day"}</th><th scope="col">Without ToolDock</th><th scope="col">With ToolDock</th></tr></thead>
           <tbody>
             {keys.filter((key) => usage.bars[key]).map((key) => (
               <tr key={key}><th scope="row">{barName(key, period)}</th><td>{number(usage.bars[key].full)}</td><td>{number(usage.bars[key].sent)}</td></tr>
@@ -110,7 +110,7 @@ function Chart({ usage, period, when }: { usage: Usage; period: "month" | "year"
         </table>
       ) : (
         <div className="plot">
-          <svg viewBox={`0 0 ${width} ${height + 24}`} role="img" aria-label="Tokens sent and not sent. Use Show table for the numbers." onMouseLeave={() => setActive(null)}>
+          <svg viewBox={`0 0 ${width} ${height + 24}`} role="img" aria-label="Tokens used and saved. Use Show table for the numbers." onMouseLeave={() => setActive(null)}>
             {[0, 0.5, 1].map((part) => (
               <g key={part}>
                 <line x1={left} x2={width} y1={y(top * part)} y2={y(top * part)} className="grid" />
@@ -133,8 +133,8 @@ function Chart({ usage, period, when }: { usage: Usage; period: "month" | "year"
           {active && bar && (
             <div className="tip" style={{ left: `${((left + (keys.indexOf(active) + 0.5) * step) / width) * 100}%` }}>
               <strong>{barName(active, period)}</strong>
-              <span>Full size {number(bar.full)}</span>
-              <span>Sent {number(bar.sent)}</span>
+              <span>Without ToolDock {number(bar.full)}</span>
+              <span>With ToolDock {number(bar.sent)}</span>
             </div>
           )}
         </div>

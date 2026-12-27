@@ -1,6 +1,7 @@
 """Starts commands, watches them, and stops them completely when needed."""
 
 import json
+import re
 import secrets
 import shutil
 import threading
@@ -15,7 +16,7 @@ from tooldock.system.log import log_error
 from tooldock.system.processes import LimitedProcess
 from tooldock.terminal.logs import LogWriter
 from tooldock.terminal.redact import Redactor
-from tooldock.terminal.reports import read_report
+from tooldock.terminal.reports import TestReport, read_report
 
 MAX_ACTIVE_RUNS = 8
 FAILURES_NAME = "failures.json"
@@ -37,6 +38,7 @@ class Plan:
     test_tool: str | None = None  # Which test program will write a report, if any.
     report_name: str = "report"
     environment: dict[str, str] = field(default_factory=dict)
+    chosen_tests: bool = False  # Only some tests, so later runs are not compared with it.
 
 
 @dataclass
@@ -153,6 +155,8 @@ class CommandRunner:
             result["seconds"] = round(time.monotonic() - began, 1)
             if plan.test_tool:
                 result["tests"] = self._test_result(run, status, result.get("exit_code"))
+                if not plan.chosen_tests:
+                    result["all_tests_in"] = str(plan.folder)
             result["log_tokens"] = log.tokens
             self.store.finish(run.id, status, result)
             self.on_finish(result["seconds"])
@@ -209,6 +213,8 @@ class CommandRunner:
         if report is None:
             return {"outcome": "incomplete"}
         redactor = Redactor()
+        changes, new = self._compare(run, report)
+        # New failures come first, because they are the most interesting.
         failures = [
             {
                 "test_id": failure.test_id,
@@ -216,7 +222,7 @@ class CommandRunner:
                 "message": redactor.clean_text(failure.message),
                 "details": redactor.clean_text(failure.details)[:MAX_DETAILS],
             }
-            for failure in report.failures
+            for failure in sorted(report.failures, key=lambda item: item.test_id not in new)
         ]
         text = json.dumps(failures, ensure_ascii=False)
         (folder / FAILURES_NAME).write_text(text, encoding="utf-8")
@@ -237,6 +243,8 @@ class CommandRunner:
             "failed": len(failures),
             "skipped": report.skipped,
         }
+        if changes:
+            tests["since_last_run"] = changes
         if report.flaky:
             tests["passed_on_retry"] = report.flaky
         slowest = sorted(report.times, key=lambda item: -item[1])[:3]
@@ -244,6 +252,30 @@ class CommandRunner:
         if slowest:
             tests["slowest"] = slowest
         return tests
+
+    def _compare(self, run: Run, report: TestReport) -> tuple[dict | None, set[str]]:
+        """Say what changed since the last run of the same tests. Also return the new failures."""
+        before = self.store.last_tests(run.id, str(run.plan.folder))
+        if before is None:
+            return None, set()
+        failed_before = {
+            _same_test(item["test_id"]) for item in read_failures(self.store.folder(before))
+        }
+        failing = {_same_test(item.test_id) for item in report.failures}
+        passed = {_same_test(name) for name, _ in report.times} - failing
+        new = failing - failed_before
+        changes = {
+            "fixed": len(failed_before & passed),
+            "new_failures": len(new),
+            "still_failing": len(failing & failed_before),
+        }
+        names = {item.test_id for item in report.failures if _same_test(item.test_id) in new}
+        return (changes if any(changes.values()) else None), names
+
+
+def _same_test(test_id: str) -> str:
+    """Leave out the line number, because it changes when the file is edited."""
+    return re.sub(r":\d+(?= > )", "", test_id, count=1)
 
 
 def read_failures(folder: Path) -> list[dict]:

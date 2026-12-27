@@ -7,11 +7,13 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from tooldock.browser.pairing import Pairing, PairingDesk
+from tooldock.browser.programs import get_cloudflared, install_tailscale
 from tooldock.browser.server import LocalServer, reserve_port
 from tooldock.browser.signin import SignIn
 from tooldock.browser.tunnels import (
     CloudflareTunnel,
     OwnTunnel,
+    TailscaleSignIn,
     TailscaleTunnel,
     Tunnel,
     TunnelProblem,
@@ -25,6 +27,10 @@ OWN_PORT = 47823  # Fixed, because the user has to enter it in their own tunnel.
 CHECK_SECONDS = 2
 
 
+class _Stopped(Exception):
+    """The user pressed Stop during a download."""
+
+
 class BrowserAccess:
     """Everything between 'off' and 'websites can sign in'."""
 
@@ -32,12 +38,14 @@ class BrowserAccess:
         self.manager = manager
         self.desk = PairingDesk(on_change)
         self.on_change = on_change
-        self.status = "off"  # off, starting, on or failed
+        self.status = "off"  # off, installing, starting, on or failed
+        self.progress = 0  # Percent, while installing.
         self.address = ""
         self.problem = ""
         self.kind = ""
         self._tunnel: Tunnel | None = None
         self._server: LocalServer | None = None
+        self._sign_in: TailscaleSignIn | None = None
         self._lock = threading.RLock()
         self._turn = 0  # Counts turns on and off, so an old attempt cannot change a new one.
 
@@ -54,11 +62,60 @@ class BrowserAccess:
             self._set("starting")
         threading.Thread(target=self._start, args=(turn, kind, tunnel_check), daemon=True).start()
 
+    def install(self, kind: str) -> None:
+        """Get the program for a tunnel in the background. Cloudflare then starts right away."""
+        if kind not in ("tailscale", "cloudflare"):
+            raise ToolDockError(INVALID_INPUT, "Unknown tunnel.")
+        self.turn_off()
+        with self._lock:
+            self._turn += 1
+            turn = self._turn
+            self.kind, self.progress = kind, 0
+            self._set("installing")
+        threading.Thread(target=self._install, args=(turn, kind), daemon=True).start()
+
+    def _install(self, turn: int, kind: str) -> None:
+        def show(percent: int) -> None:
+            if turn != self._turn:
+                raise _Stopped
+            if percent != self.progress:
+                self.progress = percent
+                self.on_change()
+
+        try:
+            if kind == "cloudflare":
+                get_cloudflared(show)
+            else:
+                install_tailscale()
+        except _Stopped:
+            return
+        except ToolDockError as error:
+            with self._lock:
+                if turn == self._turn:
+                    self._set("failed", problem=error.message)
+            return
+        with self._lock:
+            if turn != self._turn:
+                return
+            self._set("off")
+        if kind == "cloudflare":
+            self.turn_on(kind)
+
+    def sign_in(self) -> None:
+        """Open Tailscale's sign-in page."""
+        if self._sign_in is not None:
+            self._sign_in.stop()
+        self._sign_in = TailscaleSignIn()
+        self._sign_in.start()
+
     def turn_off(self) -> None:
         with self._lock:
             self._turn += 1
             tunnel, server = self._tunnel, self._server
             self._tunnel = self._server = None
+            if self._sign_in is not None:
+                self._sign_in.stop()
+                self._sign_in = None
             self.desk.cancel()
             self._set("off")
         _stop(tunnel, server)

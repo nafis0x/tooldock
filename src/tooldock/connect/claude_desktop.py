@@ -10,6 +10,7 @@ from tooldock.connect.app import App, roaming_folder
 class ClaudeDesktop(App):
     name = "claude-desktop"
     title = "Claude Desktop"
+    restart_steps = ("Quit it completely, then open it again.",)
     after_connecting = "Quit Claude Desktop completely, then open it again."
 
     def settings_path(self) -> Path:

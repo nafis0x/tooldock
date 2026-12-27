@@ -16,7 +16,7 @@ from tooldock.storage.cache import DocumentCache
 from tooldock.storage.database import Database
 from tooldock.storage.runs import RunStore
 from tooldock.system.log import log_error
-from tooldock.system.program import is_desktop_app
+from tooldock.system.program import is_desktop_app, own_version
 from tooldock.terminal.runner import CommandRunner
 from tooldock.terminal_tools import TERMINAL_TOOLS
 from tooldock.tokens import estimate_tokens
@@ -130,8 +130,8 @@ class ToolBox:
     def _start_recording(self, connection: dict) -> None:
         if self._record and self._recorder is None:
             self._recorder = UsageRecorder(self.database, connection["id"], connection["app"])
-            if connection["opened_at"] is None:
-                self.database.mark_opened(connection["id"])
+            if connection["opened_version"] != own_version():
+                self.database.mark_opened(connection["id"], own_version())
 
     def _command_finished(self, seconds: float) -> None:
         if self._recorder is not None:

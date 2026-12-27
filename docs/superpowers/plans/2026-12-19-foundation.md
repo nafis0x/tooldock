@@ -595,4 +595,5 @@ Steps:
 | v0.3 | 6 | Set up and control everything in a desktop app, with usage charts |
 | v0.4 | 7 | Search PDFs from browser AI |
 | v0.5 | [Known issues](../../issues.md) | Faster use, one permission for commands, savings on a Home screen, Playwright |
+| v0.6 | [Known issues](../../issues.md) | Easy website setup, clear steps after an update, a simpler Home screen |
 | Later | 8 | Work on projects from the browser |

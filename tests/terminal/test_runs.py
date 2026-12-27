@@ -285,3 +285,18 @@ def test_time_of_commands_survives_deleting_them(terminal):  # noqa: F811
     main(["runs", "--clear"])
     commands = usage_report(terminal.client.manager.database, "month")["commands"]
     assert commands["finished"] == 1 and commands["seconds"] >= 1
+
+
+def test_environment(terminal):  # noqa: F811
+    code = "import os; print(os.environ['PLACE'], 'PATH' in os.environ)"
+    more = {"PLACE": "C:/my tools & more", "API_TOKEN": "abcdef0123456789abcdef"}
+    run = terminal.python(code, environment=more)
+    assert run["output"] == "C:/my tools & more True"
+    shown = terminal.client.box.runs.get(run["run_id"])["command"]
+    assert "PLACE=C:/my tools & more" in shown and "abcdef0123456789" not in shown
+
+
+@pytest.mark.parametrize("name", ["", "A=B", "A B", "1A", "A\0", "A" * 0 + "-x"])
+def test_strange_variable_names_are_refused(terminal, name):  # noqa: F811
+    error = terminal.request([sys.executable, "-V"], environment={name: "1"})["error"]
+    assert error["code"] == "INVALID_INPUT"

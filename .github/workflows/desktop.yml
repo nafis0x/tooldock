@@ -65,6 +65,16 @@ jobs:
           if ($app.HasExited) { throw "The app closed by itself" }
           if (-not (Get-Process tooldock-engine)) { throw "The engine is not running" }
           Stop-Process -Id $app.Id -Force
+          # Update the way the installer does it: run the old uninstaller first, then install again.
+          $before = Get-Content $settings -Raw
+          Start-Process "$folder\uninstall.exe" -ArgumentList '/S',"_?=$folder" -Wait
+          if (Test-Path "$folder\tooldock.exe") { throw "The old version is still there" }
+          if (-not (Select-String -Quiet tooldock $settings)) { throw "The update disconnected the AI app" }
+          Start-Process $setup -ArgumentList '/S' -Wait
+          & "$folder\engine\tooldock-engine.exe" doctor
+          & "$folder\engine\tooldock-engine.exe" status
+          $after = Get-Content $settings -Raw
+          if ($before -ne $after) { throw "The update changed the connection" }
           Start-Process "$folder\uninstall.exe" -ArgumentList '/S' -Wait
           Start-Sleep 10
           if (Test-Path "$folder\engine") { throw "Files were left behind" }

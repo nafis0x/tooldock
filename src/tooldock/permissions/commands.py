@@ -177,11 +177,7 @@ def _commands_are_off() -> ToolDockError:
 
 
 def needs_answer() -> ToolDockError:
-    how = (
-        "open ToolDock, go to Approvals and click Allow"
-        if is_desktop_app()
-        else "run: tooldock approve"
-    )
+    how = "open ToolDock and click Allow" if is_desktop_app() else "run: tooldock approve"
     return ToolDockError(
         APPROVAL_REQUIRED,
         "Nothing was run yet. Commands in this folder need one yes from the user. "

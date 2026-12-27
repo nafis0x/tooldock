@@ -21,7 +21,7 @@ Known limits to state in the user documentation: ToolDock controls its own tools
 | document_search | workspace_id, path, nonempty query, positive max_tokens | Markdown excerpts with heading, revision and 1-based page, sheet or slide |
 | document_read_section | workspace_id, path, section ID, revision, max_tokens | One section as Markdown |
 | document_export_markdown | workspace_id, path | Reference to a full Markdown file in the user's chosen output folder |
-| terminal_run | workspace_id, command and arguments, optional subfolder, test IDs, background flag and time limit | Run ID, exit code, duration and a short excerpt, or APPROVAL_REQUIRED. For known test programs: counts, failing tests with short errors and the slowest tests |
+| terminal_run | workspace_id, command and arguments, optional subfolder, test IDs, environment variables, background flag and time limit | Run ID, exit code, duration and a short excerpt, or APPROVAL_REQUIRED. For known test programs: counts, failing tests with short errors, the slowest test and what changed since the last run |
 | terminal_status | run ID | Waits up to 45 seconds. Running, completed, failed, timed out or cancelled, with the short result when finished |
 | terminal_stop | run ID | Confirmation that the run and its child processes stopped |
 | terminal_get_errors | run ID, test ID | One redacted traceback |

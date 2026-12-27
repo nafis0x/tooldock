@@ -3,7 +3,6 @@
 import os
 import sys
 from collections.abc import Callable
-from importlib.metadata import version
 from io import TextIOWrapper
 
 import anyio
@@ -13,6 +12,7 @@ from mcp.server.stdio import stdio_server
 
 from tooldock import tools
 from tooldock.storage.database import Database
+from tooldock.system.program import own_version
 
 INSTRUCTIONS = (
     "Use ToolDock instead of your own terminal to run tests, builds and other commands, and instead "
@@ -40,7 +40,7 @@ def build_server(
     find_box: Callable[[Server], tools.ToolBox], offered: dict, instructions: str = INSTRUCTIONS
 ) -> Server:
     """Build a server that offers some tools. find_box returns the tools of whoever is asking."""
-    server = Server("tooldock", version=version("tooldock"), instructions=instructions)
+    server = Server("tooldock", version=own_version(), instructions=instructions)
 
     @server.list_tools()
     async def list_tools() -> list[types.Tool]:

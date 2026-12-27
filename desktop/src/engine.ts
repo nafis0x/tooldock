@@ -10,6 +10,9 @@ export interface AiApp {
   connected: boolean;
   /** The app has really started ToolDock. */
   opened: boolean;
+  /** ToolDock was updated, and this app still has the old one. */
+  needs_restart: boolean;
+  restart_steps: string[];
   problem: string | null;
   last_used: string | null;
   month: { calls: number; sent_tokens: number; full_tokens: number } | null;
@@ -40,15 +43,17 @@ export interface Price {
 }
 export const OWN_PRICE = "My own price";
 
+export type Site = "claude" | "chatgpt" | "gemini" | "tailscale";
 export type TunnelKind = "tailscale" | "cloudflare" | "own";
 
 export interface Browser {
-  status: "off" | "starting" | "on" | "failed";
+  status: "off" | "installing" | "starting" | "on" | "failed";
+  /** Percent, while installing. */
+  progress: number;
   kind: TunnelKind | "";
   address: string;
   problem: string;
   installed: Record<string, boolean>;
-  install_commands: Record<string, string>;
   own_port: number;
   pairing: { code: string; expires: number } | null;
   websites: { id: string; title: string; since: string; last_used: string | null; folders: string[] }[];
@@ -57,6 +62,7 @@ export interface Browser {
 export interface AppState {
   apps: AiApp[];
   folders: Folder[];
+  version: string;
   waiting: Question[];
   price: Price;
   models: Record<string, number>;
@@ -75,6 +81,7 @@ export interface TestResult {
   failed?: number;
   skipped?: number;
   passed_on_retry?: number;
+  since_last_run?: { fixed: number; new_failures: number; still_failing: number };
   slowest?: { test_id: string; seconds: number }[];
 }
 
@@ -167,6 +174,10 @@ export const engine = {
   clearUsage: () => ask("clear_usage"),
   setExportFolder: (folder: string) => ask("set_export_folder", { folder }),
   browserOn: (kind: TunnelKind, address: string) => ask("browser_on", { kind, address }),
+  installTunnel: (kind: TunnelKind) => ask("install_tunnel", { kind }),
+  tailscaleStep: () => ask<{ step: "install" | "sign_in" | "ready" }>("tailscale_step"),
+  tailscaleSignIn: () => ask("tailscale_sign_in"),
+  openSite: (site: Site) => ask("open_site", { site }),
   browserOff: () => ask("browser_off"),
   pair: (folders: string[]) => ask("pair", { folders }),
   cancelPairing: () => ask("cancel_pairing"),

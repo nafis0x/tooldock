@@ -1,6 +1,7 @@
 """Finds the program a command would start, without surprises."""
 
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -39,6 +40,13 @@ def find_program(name: str, folder: Path) -> str:
         f"Program not found: {name}. Shell commands such as dir, cd or && do not work here. "
         "Give one program and its arguments.",
     )
+
+
+def check_environment(variables: dict[str, str]) -> None:
+    """Accept only normal names, because a strange one could change what other variables mean."""
+    for name, value in variables.items():
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) or "\0" in value:
+            raise ToolDockError(INVALID_INPUT, f"environment: Not a usable variable: {name[:50]}")
 
 
 def check_batch_arguments(program: str, arguments: list[str]) -> None:

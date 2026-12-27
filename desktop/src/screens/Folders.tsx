@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { ScreenProps } from "../App";
 import { type AiApp, engine, onDrop, pickFolder } from "../engine";
 import { Button, Confirm, Icon, Notice, Screen, Switch, useWork } from "../ui";
-import { CommandWarning } from "./Approvals";
+import { CommandWarning } from "../Questions";
 
 export function Folders({ state, reload }: ScreenProps) {
   const connected = state.apps.filter((app) => app.connected);

@@ -983,9 +983,10 @@ wheels = [
 
 [[package]]
 name = "tooldock"
-version = "0.5.0"
+version = "0.6.0"
 source = { editable = "." }
 dependencies = [
+    { name = "certifi" },
     { name = "markitdown", extra = ["docx", "pptx"] },
     { name = "mcp" },
     { name = "openpyxl" },
@@ -1006,6 +1007,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "certifi" },
     { name = "markitdown", extras = ["docx", "pptx"], specifier = ">=0.1.6,<0.2" },
     { name = "mcp", specifier = ">=1.20,<2" },
     { name = "openpyxl", specifier = ">=3.1" },

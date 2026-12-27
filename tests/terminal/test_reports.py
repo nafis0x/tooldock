@@ -325,3 +325,41 @@ def test_broken_report_is_not_a_result(tmp_path, content):
         and read_report("pytest", file, tmp_path) is None
         and read_report("playwright", file, tmp_path) is None
     )
+
+
+def test_what_changed_since_the_last_run(terminal, docs):  # noqa: F811
+    def tests(**values) -> None:
+        write(
+            docs, "test_a.py", "\n\n".join(f"def test_{n}(): assert {v}" for n, v in values.items())
+        )
+
+    def changes(run: dict) -> dict | None:
+        return run["tests"].get("since_last_run")
+
+    tests(a=False, b=False, c=True, d=True)
+    assert changes(terminal.pytest()) is None  # There is nothing to compare with yet.
+    tests(a=True, b=False, c=False, d=True)
+    run = terminal.pytest()
+    assert changes(run) == {"fixed": 1, "new_failures": 1, "still_failing": 1}
+    assert run["failures"][0]["test_id"] == "test_a.py::test_c"  # The new one comes first.
+    # Running one test does not count as "the last run", and a deleted test was not fixed.
+    terminal.pytest(test_ids=["test_a.py::test_d"])
+    tests(c=True, d=True)
+    assert changes(terminal.pytest()) == {"fixed": 1}
+    assert changes(terminal.pytest()) is None
+
+
+def test_runs_in_other_folders_are_not_compared(terminal, docs):  # noqa: F811
+    write(docs, "api/test_a.py", "def test_a(): assert False")
+    write(docs, "web/test_a.py", "def test_a(): assert True")
+    terminal.pytest(folder="api")
+    assert "since_last_run" not in terminal.pytest(folder="web")["tests"]
+
+
+def test_moved_tests_are_the_same_tests():
+    from tooldock.terminal.runner import _same_test
+
+    assert (
+        _same_test("e2e/a.spec.ts:7 > cart > at 10:30 > x") == "e2e/a.spec.ts > cart > at 10:30 > x"
+    )
+    assert _same_test("tests/test_a.py::test_a[x:1]") == "tests/test_a.py::test_a[x:1]"

@@ -2,12 +2,13 @@ import { useEffect, useState } from "react";
 import type { ScreenProps } from "../App";
 import { engine, type Period, type Usage } from "../engine";
 import { cost, duration, localDate, money, number, plural } from "../format";
+import { Restart } from "../Restart";
 import { Button, CopyButton, Icon, Notice, Screen, Segments } from "../ui";
 
 const PERIODS = [["day", "Today"], ["month", "This month"], ["year", "This year"]] as const;
 const FIRST_QUESTION = "What documents can you see in ToolDock?";
 
-export function Home({ state, go }: ScreenProps) {
+export function Home({ state, go, ask }: ScreenProps) {
   const [period, setPeriod] = useState<Period>("month");
   const [usage, setUsage] = useState<Usage | null>(null);
 
@@ -25,9 +26,10 @@ export function Home({ state, go }: ScreenProps) {
       {asking.length > 0 && (
         <Notice kind="warning">
           <p><strong>{asking.join(" and ")}</strong> {asking.length === 1 ? "wants" : "want"} to run commands and needs your answer.</p>
-          <Button kind="primary" onClick={() => go("Approvals")}>Answer</Button>
+          <Button kind="primary" onClick={ask}>Answer</Button>
         </Notice>
       )}
+      <Restart state={state} />
       {!state.recording && (
         <Notice kind="warning"><p>Counting is off, so these numbers do not change.</p><Button onClick={() => go("Settings")}>Open Settings</Button></Notice>
       )}
@@ -43,24 +45,12 @@ function Results({ usage, go }: { usage: Usage; go: ScreenProps["go"] }) {
   return (
     <>
       <section className="panel saved-panel">
-        <div className="big">
-          <p className="amount">{helped ? `${percent}%` : number(-saved)}</p>
-          <p className="meaning">
-            {helped ? <>less for your AI to read<br /><strong>About {number(saved)} tokens saved</strong></> : <>more tokens used than saved<br /><strong>ToolDock did not save anything yet</strong></>}
-          </p>
-        </div>
-        {helped && (
-          <div className="share" role="img" aria-label={`${number(sent)} tokens sent to AI, out of ${number(full)}`}>
-            <i className="sent" style={{ width: `${(100 * sent) / full}%` }} /><i className="saved" />
-          </div>
-        )}
-        {helped && (
-          <p className="legend">
-            <span className="key"><i className="sent" /> Sent to AI: {number(sent)}</span>
-            <span className="key"><i className="saved" /> Not sent: {number(saved)}</span>
-          </p>
-        )}
-        {!helped && <p>Each new chat costs about 1,200 tokens, because the AI reads what ToolDock can do. Long documents, tests and builds save the most.</p>}
+        <h2>{helped ? <>ToolDock saved you about <strong>{number(saved)}</strong> tokens</> : <>ToolDock used <strong>{number(-saved)}</strong> more tokens than it saved</>}</h2>
+        <Compare without={full} using={sent} />
+        <p>
+          {helped ? `Your AI had ${percent}% less to read. ` : "ToolDock saves the most with long documents, tests and builds. "}
+          <span className="soft">Tokens are small pieces of text that an AI reads. Fewer tokens cost less.</span>
+        </p>
       </section>
       <dl className="figures">
         <div>
@@ -98,6 +88,19 @@ function Results({ usage, go }: { usage: Usage; go: ScreenProps["go"] }) {
       </div>
     </>
   );
+}
+
+/** Two bars: what the AI would have read, and what it really read. */
+function Compare({ without, using }: { without: number; using: number }) {
+  const most = Math.max(without, using, 1);
+  const row = (name: string, value: number, style: string) => (
+    <div className="bar-row">
+      <span>{name}</span>
+      <div><i className={style} style={{ width: `${(100 * value) / most}%` }} /></div>
+      <strong>{number(value)}</strong>
+    </div>
+  );
+  return <div className="compare">{row("Without ToolDock", without, "before")}{row("With ToolDock", using, "after")}</div>;
 }
 
 /** What to do next, for a user who has no numbers yet. */
