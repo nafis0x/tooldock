@@ -1,0 +1,4 @@
+- Runs only the tests that failed, so checking a fix is much faster.
+- Shows failures with the same message only once.
+- Reads comments, page headers and hidden parts of Office files, and says what it could not read.
+- Shows percent, money and dates like Excel does.

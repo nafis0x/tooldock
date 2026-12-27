@@ -4,16 +4,18 @@
 
 ToolDock runs on your computer and connects to AI apps such as Claude Code. You choose a folder. Your AI can then find answers in your documents, with page numbers, and run commands and tests with short results.
 
-> **Early development.** Version 0.7 is a beta and is tested mainly on Windows. When a release is out, you find it under [Releases](https://github.com/nafis0x/tooldock/releases). You can also build it from this repository. It is not on PyPI yet.
+> **Early development.** Version 0.8 is a beta and is tested mainly on Windows. When a release is out, you find it under [Releases](https://github.com/nafis0x/tooldock/releases). You can also build it from this repository. It is not on PyPI yet.
 
 ## What it does
 
 - Reads PDF, Word, Excel, PowerPoint, CSV, TXT and Markdown files
 - Gives the AI an outline, search results or one section, instead of the whole file
 - Keeps page, slide and sheet numbers, so answers can be checked
-- Says when a page is a scan it cannot read, or when an Excel result is missing
+- Reads comments, page headers and hidden parts of Office files, and shows Excel values like Excel does
+- Says what it could not read, such as scanned pages, pictures or a missing Excel result
 - Runs commands after you allow it once for a folder, and returns a short result, with the full log one request away
 - Counts pytest, Vitest, Jest and Playwright results exactly, says what changed since the last run, and never calls an unfinished run passed
+- Runs only the tests that failed, so your AI can check a fix in seconds, and shows failures with the same message once
 - Only opens folders you allow, never changes your documents and blocks common secret files
 - Shows about how many tokens and how much money it saved, and how long commands ran
 - Has a desktop app for everything, so no terminal is needed
@@ -108,6 +110,8 @@ This part has not had an independent security review yet. The [security design](
 
 - Scanned pages are reported, not read. There is no OCR yet.
 - Excel and CSV tables are limited to the first 5,000 rows. ToolDock says so when that happens.
+- Text inside pictures and charts is not read. ToolDock counts them and says so. Slides show the numbers of their charts.
+- Tests may run for 60 minutes and other commands for 10. Your AI can ask for more.
 - Commands run with your normal access to the computer. They are not in a sandbox.
 - ToolDock hides common passwords and keys in logs, but cannot recognize every secret.
 - Savings are estimates compared with reading each document or log in full. Money uses the public API price of the model you choose in Settings. An AI that uses quiet options may save much of this by itself.
@@ -130,8 +134,8 @@ To work on the desktop app, run `npm ci` and then `npm run tauri dev` in `deskto
 ## Release a version
 
 1. Change the version in `pyproject.toml`, `desktop/package.json`, `desktop/src-tauri/Cargo.toml` and `desktop/src-tauri/tauri.conf.json`.
-2. Write what is new in `docs/release-notes.md`.
-3. Push a tag with the same number, such as `v0.7.0`. GitHub builds everything and makes a draft release.
+2. Write what is new in `docs/release-notes.md`, and in a few lines in `docs/update-text.md`. The app shows the short one.
+3. Push a tag with the same number, such as `v0.8.0`. GitHub builds everything and makes a draft release.
 4. Check the draft on GitHub, then publish it. Do not mark it as a pre-release, or installed apps will not find it.
 
 GitHub needs the secret `TAURI_SIGNING_PRIVATE_KEY` for this. Without that key, nobody can publish updates for installed apps, so keep a safe copy.

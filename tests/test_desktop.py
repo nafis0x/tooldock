@@ -162,6 +162,17 @@ def test_only_known_pages_open(window, monkeypatch):
     assert not window.ask("install_tunnel", kind="own")["ok"]
 
 
+def test_licenses_open_only_in_the_installed_app(window, monkeypatch, tmp_path):
+    opened = []
+    monkeypatch.setattr("tooldock.desktop.open_page", opened.append)
+    assert "installed app" in window.ask("open_licenses")["error"]["message"]
+    (tmp_path / "licenses.txt").write_text("MIT")
+    monkeypatch.setattr("tooldock.desktop.is_desktop_app", lambda: True)
+    monkeypatch.setattr("sys.executable", str(tmp_path / "tooldock-engine"))
+    window.data("open_licenses")
+    assert opened == [(tmp_path / "licenses.txt").as_uri()]
+
+
 def test_document_use_is_shown_without_the_name(window, client, docs):
     (docs / "merger-plan.txt").write_text("codename bluebird " * 500)
     workspace = client.allow(docs)

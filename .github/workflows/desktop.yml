@@ -89,6 +89,30 @@ jobs:
           if (Test-Path "$folder\engine") { throw "Files were left behind" }
           if (Select-String -Quiet tooldock $settings) { throw "The AI app still has a ToolDock entry" }
           exit 0
+      - name: Install and start on Mac and Linux
+        if: runner.os != 'Windows'
+        run: |
+          bundles=desktop/src-tauri/target/release/bundle
+          if [ "$RUNNER_OS" = macOS ]; then
+            app=$bundles/macos/ToolDock.app
+            codesign --verify --deep --strict --verbose=2 "$app"
+            engine=$app/Contents/Resources/engine/tooldock-engine
+            start="$app/Contents/MacOS/tooldock"
+          else
+            sudo apt-get install -y xvfb ./$bundles/deb/*.deb
+            engine=/usr/lib/ToolDock/engine/tooldock-engine
+            start="xvfb-run -a dbus-run-session tooldock"
+          fi
+          "$engine" connect gemini-cli
+          "$engine" doctor
+          grep -q tooldock ~/.gemini/settings.json
+          $start > window.log 2>&1 &
+          window=$!
+          sleep 20
+          cat window.log
+          kill -0 $window || { echo "The app closed by itself"; exit 1; }
+          pgrep -f "tooldock-engine desktop-worker" || { echo "The engine is not running"; exit 1; }
+          kill $window
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: ToolDock-${{ runner.os }}

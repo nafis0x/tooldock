@@ -4,7 +4,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 
-from tooldock.documents.convert import Part
+from tooldock.documents.parts import Part
 from tooldock.tokens import estimate_tokens
 
 PLACES = {".pdf": "page", ".pptx": "slide", ".xlsx": "sheet"}

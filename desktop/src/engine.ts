@@ -81,6 +81,9 @@ export interface TestResult {
   failed?: number;
   skipped?: number;
   passed_on_retry?: number;
+  not_run?: number;
+  failed_earlier_and_not_run?: number;
+  steps?: { command: string; passed: number; failed: number }[];
   since_last_run?: { fixed: number; new_failures: number; still_failing: number };
   slowest?: { test_id: string; seconds: number }[];
 }
@@ -103,7 +106,7 @@ export interface RunLog {
   total_lines: number;
   first_line: number;
   lines: string[];
-  failures: { test_id: string; location: string; message: string }[];
+  failures: { test_id: string; location: string; message: string; tests_with_this_message?: number }[];
 }
 
 export type Period = "day" | "month" | "year";
@@ -177,6 +180,7 @@ export const engine = {
   installTunnel: (kind: TunnelKind) => ask("install_tunnel", { kind }),
   tailscaleStep: () => ask<{ step: "install" | "sign_in" | "ready" }>("tailscale_step"),
   tailscaleSignIn: () => ask("tailscale_sign_in"),
+  openLicenses: () => ask("open_licenses"),
   openSite: (site: Site) => ask("open_site", { site }),
   browserOff: () => ask("browser_off"),
   pair: (folders: string[]) => ask("pair", { folders }),

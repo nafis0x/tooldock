@@ -8,7 +8,7 @@ import pytest
 from tests.documents.samples import pdf
 from tooldock.cli import main
 from tooldock.documents import index as index_module
-from tooldock.documents.convert import Part
+from tooldock.documents.parts import Part
 from tooldock.tokens import estimate_tokens
 from tooldock.tools import to_json
 

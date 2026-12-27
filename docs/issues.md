@@ -36,13 +36,13 @@ Problems we found while using ToolDock.
 | 28 | The restart message names only some AI apps | Medium | Fixed in v0.7 |
 | 29 | Commands with a short output cost more with ToolDock | Medium | Fixed in v0.7 |
 | 30 | ToolDock does not start in some Codex chats, and nobody tells the user | High | Fixed in v0.7 |
-| 31 | Scripts with several steps have no short test result | High | Open |
-| 32 | Long tests are stopped after 10 minutes | High | Open |
-| 33 | ToolDock does not say when parts of a Word or PowerPoint file are missing | High | Open |
-| 34 | Excel shows 25% as 0.25 | Medium | Open |
-| 35 | The app does not include the licenses of its packages | High | Open |
-| 36 | Nobody has opened the Mac or Linux app yet | High | Open |
-| 37 | After every fix, the AI runs all tests again | High | Open |
+| 31 | Scripts with several steps have no short test result | High | Fixed in v0.8 |
+| 32 | Long tests are stopped after 10 minutes | High | Fixed in v0.8 |
+| 33 | ToolDock does not say when parts of a Word or PowerPoint file are missing | High | Fixed in v0.8 |
+| 34 | Excel shows 25% as 0.25 | Medium | Fixed in v0.8 |
+| 35 | The app does not include the licenses of its packages | High | Fixed in v0.8 |
+| 36 | Nobody has opened the Mac or Linux app yet | High | Test again |
+| 37 | After every fix, the AI runs all tests again | High | Fixed in v0.8 |
 
 Found on 2026-12-27 in v0.4.0 on Windows 11.
 
@@ -558,22 +558,26 @@ The AI can also send its first commands before ToolDock is ready.
 
 **Code:** `src/tooldock/connect/codex.py`, `desktop/src/Restart.tsx`
 
-## 31 to 34. Found during the analysis for v1
+## 31 to 37. Found during the analysis for v1
 
-The [analysis](analysis-focus-documents-playwright.md) explains these problems, with numbers and suggested fixes:
+The [analysis](analysis-focus-documents-playwright.md) explains these problems. This is how v0.8 fixes them:
 
-- **31:** A script like `npm run a && npm run b` runs two test programs. ToolDock then shows the end of the log instead of exact results.
-- **32:** ToolDock stops a command after 10 minutes. Browser tests of a real project needed longer, so the work was lost.
-- **33:** Pictures, comments, page headers and footers in Word are left out without a message. So are pictures in PowerPoint.
-- **34:** Percent, money and dates in Excel lose their format.
+- **31:** A script like `npm run a && npm run b` now runs step by step, and each step gets exact numbers.
+  Scripts with other shell signs, or with a step that is not a script, still show the end of the log.
+- **32:** Tests may run for 60 minutes. If they are stopped, ToolDock shows the results so far and how many did not run.
+  This works for pytest and Playwright. Vitest and Jest write their results only at the end.
+- **33:** ToolDock now reads comments, page headers and footers, diagrams and hidden slides, rows and columns.
+  It counts the pictures and charts it cannot read, and says so in every answer.
+- **34:** Excel shows 25%, $1,234.50 and 2026-03-04. If Excel rounds a number on the screen, ToolDock still shows the cents.
+- **35:** The app includes a file with the licenses of all 330 packages. Settings, "Show licenses" opens it.
+- **36:** GitHub now installs the app on Mac and Linux, opens it and checks that it keeps running.
+  The Mac app has a simple signature. Nobody has tested the apps by hand there yet.
+- **37:** The AI can run only the tests that still fail, and can stop after some failures. Failures with the same message are shown once.
+  In our own tests, checking one fix took 9 seconds instead of 178.
+  With Playwright older than 1.62, a script that names test files runs those files completely.
 
-The [plan for the beta](beta-release-plan.md) lists what must be fixed first. It also adds two points:
-
-- **35:** We must include the license texts of the packages when we share the app.
-- **36:** GitHub runs all tests on Mac and Linux and builds the apps, but nobody has opened the window there.
-  Decision: we release them too, and say clearly that they are not tested by hand. GitHub should at least start the app once.
-- **37:** One real run of browser tests took 16.7 minutes, and 17 of the 33 failures had the same cause.
-  ToolDock should group equal failures, run only what failed, and stop early if the AI asks for it.
+**Tested with real files:** 64 public Word, Excel and PowerPoint files, made by many programs. 62 were read.
+One was damaged, and one Excel file has settings that our Excel reader does not accept. Both give a clear message.
 
 # Test by hand
 

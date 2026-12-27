@@ -5,12 +5,14 @@ from pathlib import Path
 
 from tooldock.documents.index import Document
 from tooldock.documents.outline import PLACES
+from tooldock.documents.parts import as_ranges
 from tooldock.documents.search import find_excerpts
 from tooldock.errors import FILE_UNAVAILABLE, INVALID_INPUT, STALE_SOURCE, ToolDockError
 from tooldock.storage.cache import DocumentCache
 from tooldock.tokens import cut_to_tokens, estimate_tokens
 
 SHORT_REVISION = 12
+SHOWN_WARNINGS = 5
 
 
 class DocumentReader:
@@ -126,8 +128,11 @@ class DocumentReader:
             data["unreadable_note"] = (
                 "These are scans or images. ToolDock cannot read or search them."
             )
-        if document.info["warnings"]:
-            data["warnings"] = document.info["warnings"][:5]
+        warnings = document.info["warnings"]
+        if warnings:
+            data["warnings"] = warnings[:SHOWN_WARNINGS]
+            if len(warnings) > SHOWN_WARNINGS:
+                data["warnings"].append(f"And {len(warnings) - SHOWN_WARNINGS} more like these.")
         return data
 
     def _place(self, document: Document, first: int, last: int) -> dict:
@@ -135,17 +140,6 @@ class DocumentReader:
         if place is None:
             return {}
         return {place: first} if first == last else {f"{place}s": f"{first}-{last}"}
-
-
-def as_ranges(numbers: list[int]) -> str:
-    """Write 4, 5, 6 and 9 as '4-6, 9'."""
-    ranges: list[list[int]] = []
-    for number in sorted(numbers):
-        if ranges and number == ranges[-1][1] + 1:
-            ranges[-1][1] = number
-        else:
-            ranges.append([number, number])
-    return ", ".join(str(a) if a == b else f"{a}-{b}" for a, b in ranges)
 
 
 def _export_problem() -> ToolDockError:

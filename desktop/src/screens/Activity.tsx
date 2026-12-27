@@ -121,6 +121,12 @@ function Details({ item, version, go, price, onStop, onDelete }: { item: Run; ve
       <p>{item.app}, {when}{item.exit_code ? `, exit code ${item.exit_code}` : ""}</p>
       {finished && <Facts run={item} price={price} />}
       {item.tests && <p><strong>{testText(item.tests)}</strong></p>}
+      {item.tests?.steps?.map((step) => (
+        <p key={step.command}><code>{step.command}</code>: {step.passed} passed, {step.failed} failed</p>
+      ))}
+      {!!item.tests?.failed_earlier_and_not_run && (
+        <p>{item.tests.failed_earlier_and_not_run} more failed earlier and did not run this time</p>
+      )}
       {item.tests?.since_last_run && <p>{changeText(item.tests.since_last_run)}</p>}
       {item.tests?.slowest && (
         <p>Slowest: {item.tests.slowest.map((test) => `${test.test_id} (${duration(test.seconds)})`).join(", ")}</p>
@@ -128,7 +134,11 @@ function Details({ item, version, go, price, onStop, onDelete }: { item: Run; ve
       {log && log.failures.length > 0 && (
         <ul className="failures">
           {log.failures.map((failure, at) => (
-            <li key={at}><strong>{failure.test_id}</strong><p>{failure.message}</p><p className="path">{failure.location}</p></li>
+            <li key={at}>
+              <strong>{failure.test_id}</strong>
+              {failure.tests_with_this_message && <p>{failure.tests_with_this_message} tests failed with this message:</p>}
+              <p>{failure.message}</p><p className="path">{failure.location}</p>
+            </li>
           ))}
         </ul>
       )}
@@ -182,9 +192,11 @@ function changeText({ fixed, new_failures: broken, still_failing: still }: { fix
 function testText(tests: NonNullable<Run["tests"]>): string {
   switch (tests.outcome) {
     case "passed": return `All ${tests.passed} tests passed${tests.skipped ? `, ${tests.skipped} skipped` : ""}${tests.passed_on_retry ? `, ${tests.passed_on_retry} only on a second try` : ""}`;
-    case "failed": return `${tests.failed} of ${tests.total} tests failed`;
+    case "failed": return `${tests.failed} of ${tests.total} tests failed${tests.not_run ? `. ${tests.not_run} did not run` : ""}`;
     case "no_tests": return "No tests were found";
-    case "incomplete": return "The tests stopped early, so this is not a pass";
+    case "incomplete": return tests.total
+      ? `The tests stopped early. So far: ${tests.passed} passed, ${tests.failed} failed${tests.not_run ? `, ${tests.not_run} did not run` : ""}`
+      : "The tests stopped early, so this is not a pass";
     case "unknown": return "ToolDock cannot count these tests";
   }
 }

@@ -20,15 +20,15 @@ from tooldock.connect.doctor import check_setup, entry_problem
 from tooldock.connect.manage import Manager
 from tooldock.connect.settings_file import ManualStepNeeded
 from tooldock.connect.setup import is_broad
-from tooldock.errors import INTERNAL_ERROR, INVALID_INPUT, ToolDockError
+from tooldock.errors import FILE_UNAVAILABLE, INTERNAL_ERROR, INVALID_INPUT, ToolDockError
 from tooldock.storage.runs import RunStore
 from tooldock.system.helper import current_way
 from tooldock.system.log import log_error
 from tooldock.system.paths import data_folder
 from tooldock.system.program import is_desktop_app, own_version
+from tooldock.terminal.failures import group_by_message, read_failures
 from tooldock.terminal.logs import read_lines
 from tooldock.terminal.review import command_text
-from tooldock.terminal.runner import read_failures
 from tooldock.tools import EXPORT_FOLDER_SETTING, export_folder
 from tooldock.usage.prices import MODELS, save_price
 from tooldock.usage.record import RECORDING_SETTING
@@ -62,6 +62,7 @@ class DesktopActions:
                 self.set_export_folder, self.check, self.browser_on, self.browser_off, self.pair,
                 self.install_tunnel, self.tailscale_step, self.tailscale_sign_in, self.open_site,
                 self.cancel_pairing, self.set_website_folder, self.disconnect_website,
+                self.open_licenses,
             )
         }  # fmt: skip
 
@@ -223,6 +224,14 @@ class DesktopActions:
         open_page(SITES[site])
         return {}
 
+    def open_licenses(self) -> dict:
+        """Open the text file with the licenses of all included packages."""
+        file = Path(sys.executable).with_name("licenses.txt")
+        if not is_desktop_app() or not file.exists():
+            raise ToolDockError(FILE_UNAVAILABLE, "Only the installed app has this file.")
+        open_page(file.as_uri())
+        return {}
+
     def browser_off(self) -> dict:
         self.manager.database.save_setting(TUNNEL_SETTING, "")
         self.browser.turn_off()
@@ -293,7 +302,7 @@ class DesktopActions:
             "total_lines": len(lines),
             "first_line": first,
             "lines": lines[first : first + LOG_LINES],
-            "failures": read_failures(folder)[:50],
+            "failures": group_by_message(read_failures(folder))[:50],
         }
 
     def stop_run(self, run_id: str) -> dict:

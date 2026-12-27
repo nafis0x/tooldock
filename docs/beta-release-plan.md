@@ -12,6 +12,8 @@ The beta is not for making money yet. It should answer three questions:
 2. Are the answers right?
 3. Do they still use it after one week?
 
+**Status on 2026-12-27:** All 8 fixes are built in v0.8. Point 8 is checked when GitHub has run it.
+
 ## The message
 
 **"Your AI reads the answer, not the whole file."** The strongest proof is one picture: a 492-page PDF, 410,573 tokens without ToolDock, 7,553 with it.
