@@ -15,8 +15,9 @@ from tooldock.permissions.folders import FolderPermissions
 from tooldock.storage.cache import DocumentCache
 from tooldock.storage.database import Database
 from tooldock.storage.runs import RunStore
+from tooldock.system.helper import way_of_this_process
 from tooldock.system.log import log_error
-from tooldock.system.program import is_desktop_app, own_version
+from tooldock.system.program import is_desktop_app
 from tooldock.terminal.runner import CommandRunner
 from tooldock.terminal_tools import TERMINAL_TOOLS
 from tooldock.tokens import estimate_tokens
@@ -63,7 +64,7 @@ class ToolBox:
 
     def call(self, name: str, arguments: dict) -> dict:
         """Run a tool. Problems come back as a clear error instead of an exception."""
-        source = None
+        source = run_id = None
         try:
             connection = self.database.connection(self.connection_id)
             if connection is None:
@@ -78,7 +79,7 @@ class ToolBox:
             if tool is None:
                 raise ToolDockError(INVALID_INPUT, f"Unknown tool: {name}")
             result = tool.run(self, tool.arguments.model_validate(arguments))
-            source = result.source
+            source, run_id = result.source, result.run_id
             response = {"ok": True, "data": result.data}
         except StillConverting as progress:
             response = {"ok": True, "data": _progress(progress)}
@@ -95,13 +96,12 @@ class ToolBox:
             )
         if self._recorder is not None:
             known = name if name in TOOLS else "unknown"
-            data = response.get("data", {})
             used = arguments if response["ok"] else {}
             self._recorder.record(
                 known,
                 estimate_tokens(to_json(response)),
                 source,
-                run_id=data.get("run_id") or used.get("run_id"),
+                run_id=run_id,
                 folder_id=used.get("workspace_id"),
             )
         return response
@@ -130,8 +130,8 @@ class ToolBox:
     def _start_recording(self, connection: dict) -> None:
         if self._record and self._recorder is None:
             self._recorder = UsageRecorder(self.database, connection["id"], connection["app"])
-            if connection["opened_version"] != own_version():
-                self.database.mark_opened(connection["id"], own_version())
+            if connection["opened_version"] != way_of_this_process():
+                self.database.mark_opened(connection["id"], way_of_this_process())
 
     def _command_finished(self, seconds: float) -> None:
         if self._recorder is not None:

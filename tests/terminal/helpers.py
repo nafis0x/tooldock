@@ -22,7 +22,9 @@ class Terminal:
     def run(self, command: list[str], **more) -> dict:
         response = self.request(command, **more)
         assert response["ok"], response
-        return response["data"]
+        # ToolDock leaves the ID out when the AI does not need it. Tests may still want it.
+        latest = self.client.box.runs.recent(1)[0]["id"]
+        return {"run_id": latest, **response["data"]}
 
     def python(self, code: str, **more) -> dict:
         return self.run([sys.executable, "-c", code], **more)

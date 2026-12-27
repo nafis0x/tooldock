@@ -5,6 +5,7 @@ mod engine;
 use std::{collections::HashSet, fs, sync::Mutex};
 
 use engine::{Engine, Event, engine_command};
+use serde::Serialize;
 use serde_json::Value;
 use tauri::{
     AppHandle, Emitter, Manager, RunEvent, State, UserAttentionType, WindowEvent,
@@ -13,6 +14,7 @@ use tauri::{
 };
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_notification::NotificationExt;
+use tauri_plugin_updater::{Error as UpdateError, Update, UpdaterExt};
 
 /// Questions the user was already told about.
 #[derive(Default)]
@@ -38,6 +40,63 @@ async fn pick_folder(app: AppHandle) -> Option<String> {
     let window = app.get_webview_window("main")?;
     let folder = app.dialog().file().set_parent(&window).blocking_pick_folder()?;
     Some(folder.to_string())
+}
+
+#[derive(Serialize)]
+struct NewVersion {
+    version: String,
+    notes: String,
+}
+
+const NO_ANSWER: &str =
+    "ToolDock could not look for a new version. Check your internet connection and try again.";
+
+/// Asks GitHub for a newer version. The updater only accepts files signed with ToolDock's key.
+async fn newer(app: &AppHandle) -> Result<Option<Update>, String> {
+    let handle = app.clone();
+    let updater = app
+        .updater_builder()
+        // The installer starts right after this, and it cannot replace an engine that runs.
+        .on_before_exit(move || handle.state::<&'static Engine>().close())
+        .build()
+        .map_err(|_| NO_ANSWER.to_owned())?;
+    match updater.check().await {
+        Ok(update) => Ok(update),
+        Err(UpdateError::ReleaseNotFound) => Ok(None), // Nothing was released yet.
+        Err(_) => Err(NO_ANSWER.to_owned()),
+    }
+}
+
+#[tauri::command]
+async fn find_update(app: AppHandle) -> Result<Option<NewVersion>, String> {
+    let update = newer(&app).await?;
+    Ok(update.map(|update| NewVersion {
+        version: update.version.clone(),
+        notes: update.body.clone().unwrap_or_default(),
+    }))
+}
+
+/// Downloads and installs the newest version. On Windows, this ends the app, and the installer
+/// opens it again.
+#[tauri::command]
+async fn install_update(app: AppHandle) -> Result<(), String> {
+    let Some(update) = newer(&app).await? else { return Ok(()) };
+    let (progress, mut received, mut shown) = (app.clone(), 0, 101);
+    let done = update
+        .download_and_install(
+            move |part, size| {
+                received += part as u64;
+                let percent = size.map_or(0, |size| (100 * received / size.max(1)).min(100));
+                if percent != shown {
+                    shown = percent;
+                    let _ = progress.emit("update-progress", percent);
+                }
+            },
+            || {},
+        )
+        .await;
+    done.map_err(|_| "The update could not be installed. Nothing was changed. Try again later.")?;
+    app.restart()
 }
 
 fn show_window(app: &AppHandle) {
@@ -144,8 +203,15 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(|app, _, _| show_window(app)))
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Announced::default())
-        .invoke_handler(tauri::generate_handler![ask_engine, restart_engine, pick_folder])
+        .invoke_handler(tauri::generate_handler![
+            ask_engine,
+            restart_engine,
+            pick_folder,
+            find_update,
+            install_update
+        ])
         .setup(|app| {
             add_tray(app.handle())?;
             let handle = app.handle().clone();

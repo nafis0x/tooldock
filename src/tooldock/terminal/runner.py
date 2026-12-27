@@ -38,6 +38,7 @@ class Plan:
     test_tool: str | None = None  # Which test program will write a report, if any.
     report_name: str = "report"
     environment: dict[str, str] = field(default_factory=dict)
+    is_script: bool = False  # A script from package.json, such as npm run build.
     chosen_tests: bool = False  # Only some tests, so later runs are not compared with it.
 
 
@@ -158,6 +159,8 @@ class CommandRunner:
                 if not plan.chosen_tests:
                     result["all_tests_in"] = str(plan.folder)
             result["log_tokens"] = log.tokens
+            if plan.is_script:
+                result["script"] = True
             self.store.finish(run.id, status, result)
             self.on_finish(result["seconds"])
         except (OSError, ToolDockError) as error:

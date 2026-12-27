@@ -4,7 +4,7 @@
 
 ToolDock runs on your computer and connects to AI apps such as Claude Code. You choose a folder. Your AI can then find answers in your documents, with page numbers, and run commands and tests with short results.
 
-> **Early development.** Version 0.6 is tested mainly on Windows. Version 0.5 also passed its tests and builds on Mac and Linux. There is no download yet, so build it from this repository. It is not on PyPI yet.
+> **Early development.** Version 0.7 is a beta and is tested mainly on Windows. When a release is out, you find it under [Releases](https://github.com/nafis0x/tooldock/releases). You can also build it from this repository. It is not on PyPI yet.
 
 ## What it does
 
@@ -54,7 +54,7 @@ npm run installer
 
 The installer appears in `desktop/src-tauri/target/release/bundle/nsis`. It includes everything, so the computer that installs it does not need Python, Node or Rust. It is not signed yet, so Windows shows a warning.
 
-An update closes ToolDock. Afterwards, restart your AI apps. In VS Code, press Ctrl+Shift+P and choose **Reload Window**. Your chats stay. If your AI says "Transport closed", do the same.
+When there is a new version, ToolDock shows **Update now**. It asks GitHub once a day, and you can turn that off in Settings. Your open chats stay connected during an update. Commands that are running stop. A few updates need a restart of your AI apps, and ToolDock says so. In VS Code, press Ctrl+Shift+P and choose **Reload Window**.
 
 Closing the window keeps ToolDock in the tray, so it can ask you when an AI app needs a yes. Right-click the tray icon to quit.
 
@@ -123,7 +123,18 @@ uv run --locked ruff check .
 
 The code is in `src/tooldock`, with folders named after what they do. The [plan](docs/superpowers/plans/2026-12-19-foundation.md) explains the structure, rules and next versions. See also the [tool details](docs/superpowers/specs/local-tools.md) and [requirements](docs/project-requirements.md).
 
+`desktop/connect` holds the small program that AI apps start. It keeps open chats connected while ToolDock is updated. Test it with `cargo test` there.
+
 To work on the desktop app, run `npm ci` and then `npm run tauri dev` in `desktop`. It uses the Python in `.venv`. For the screens alone, `npm run dev` opens them in a browser with example data. The [desktop guide](docs/desktop-guide.html) explains how desktop apps work.
+
+## Release a version
+
+1. Change the version in `pyproject.toml`, `desktop/package.json`, `desktop/src-tauri/Cargo.toml` and `desktop/src-tauri/tauri.conf.json`.
+2. Write what is new in `docs/release-notes.md`.
+3. Push a tag with the same number, such as `v0.7.0`. GitHub builds everything and makes a draft release.
+4. Check the draft on GitHub, then publish it. Do not mark it as a pre-release, or installed apps will not find it.
+
+GitHub needs the secret `TAURI_SIGNING_PRIVATE_KEY` for this. Without that key, nobody can publish updates for installed apps, so keep a safe copy.
 
 ## License
 

@@ -7,7 +7,7 @@ from io import TextIOWrapper
 
 import anyio
 from mcp import types
-from mcp.server.lowlevel import Server
+from mcp.server.lowlevel import NotificationOptions, Server
 from mcp.server.stdio import stdio_server
 
 from tooldock import tools
@@ -84,4 +84,6 @@ async def _serve(box: tools.ToolBox) -> None:
     os.dup2(elsewhere, sys.stdout.fileno())
     output = TextIOWrapper(os.fdopen(protocol, "wb"), encoding="utf-8", newline="")
     async with stdio_server(stdout=anyio.wrap_file(output)) as (reader, writer):
-        await server.run(reader, writer, server.create_initialization_options())
+        # After an update, the helper tells the AI app to ask for the tools again.
+        options = server.create_initialization_options(NotificationOptions(tools_changed=True))
+        await server.run(reader, writer, options)

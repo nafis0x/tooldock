@@ -1,6 +1,6 @@
-// Builds the Python engine into src-tauri/engine, where the installer picks it up.
+// Builds the Python engine and the helper into src-tauri/engine, where the installer picks them up.
 import { spawnSync } from "node:child_process";
-import { existsSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, rmSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -11,7 +11,9 @@ if (!existsSync(python)) {
   console.error("Python is not set up. In the project folder, run: uv sync --group desktop");
   process.exit(1);
 }
-rmSync(path.join(desktop, "src-tauri/engine"), { recursive: true, force: true });
+for (const old of ["src-tauri/engine", "src-tauri/target/release/engine"]) {
+  rmSync(path.join(desktop, old), { recursive: true, force: true });
+}
 const options = [
   "--noconfirm",
   "--log-level=WARN",
@@ -22,4 +24,10 @@ const build = spawnSync(python, ["-m", "PyInstaller", ...options, "engine.spec"]
   stdio: "inherit",
   cwd: path.join(desktop, "engine"),
 });
-process.exit(build.status ?? 1);
+if (build.status !== 0) process.exit(build.status ?? 1);
+
+const connect = path.join(desktop, "connect");
+const helper = spawnSync("cargo", ["build", "--release", "--locked"], { stdio: "inherit", cwd: connect });
+if (helper.status !== 0) process.exit(helper.status ?? 1);
+const name = process.platform === "win32" ? "tooldock-connect.exe" : "tooldock-connect";
+copyFileSync(path.join(connect, "target/release", name), path.join(desktop, "src-tauri/engine", name));

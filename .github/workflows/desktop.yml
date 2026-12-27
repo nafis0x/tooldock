@@ -1,6 +1,7 @@
 name: Desktop app
 
 # Builds the app on all three systems. Downloads are under "Artifacts" on the run's page.
+# A tag such as v0.7.0 also makes a draft release. Nobody sees it until you publish it on GitHub.
 on:
   workflow_dispatch:
   push:
@@ -20,7 +21,7 @@ jobs:
           - os: windows-latest
             bundles: nsis
           - os: macos-latest
-            bundles: dmg
+            bundles: app,dmg
           - os: ubuntu-latest
             bundles: deb
     runs-on: ${{ matrix.os }}
@@ -42,13 +43,19 @@ jobs:
         working-directory: desktop
       - run: cargo test --locked --lib
         working-directory: desktop/src-tauri
+      - run: cargo test --locked
+        working-directory: desktop/connect
       - run: npm run engine
         working-directory: desktop
       - name: Check that the engine starts without Python
         shell: bash
         run: desktop/src-tauri/engine/tooldock-engine status
-      - run: npx tauri build --bundles ${{ matrix.bundles }} --config src-tauri/tauri.release.conf.json
+      - run: npx tauri build --bundles ${{ matrix.bundles }} --config src-tauri/tauri.release.conf.json ${{ startsWith(github.ref, 'refs/tags/v') && '--config src-tauri/tauri.publish.conf.json' || '' }}
         working-directory: desktop
+        env:
+          # Only used for releases. With it, installed apps accept the update.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ startsWith(github.ref, 'refs/tags/v') && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
       - name: Install, start and uninstall on Windows
         if: runner.os == 'Windows'
         shell: pwsh
@@ -65,6 +72,8 @@ jobs:
           if ($app.HasExited) { throw "The app closed by itself" }
           if (-not (Get-Process tooldock-engine)) { throw "The engine is not running" }
           Stop-Process -Id $app.Id -Force
+          node desktop/scripts/check-update.mjs $setup.FullName
+          if ($LASTEXITCODE -ne 0) { throw "The chat did not survive the update" }
           # Update the way the installer does it: run the old uninstaller first, then install again.
           $before = Get-Content $settings -Raw
           Start-Process "$folder\uninstall.exe" -ArgumentList '/S',"_?=$folder" -Wait
@@ -83,5 +92,26 @@ jobs:
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: ToolDock-${{ runner.os }}
-          path: desktop/src-tauri/target/release/bundle/${{ matrix.bundles }}/*.*
+          path: |
+            desktop/src-tauri/target/release/bundle/nsis/*-setup.exe*
+            desktop/src-tauri/target/release/bundle/dmg/*.dmg
+            desktop/src-tauri/target/release/bundle/macos/*.tar.gz*
+            desktop/src-tauri/target/release/bundle/deb/*.deb*
           if-no-files-found: error
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/download-artifact@v7
+        with:
+          path: files
+          merge-multiple: true
+      - run: python3 desktop/scripts/latest_json.py files "$GITHUB_REF_NAME" "$GITHUB_REPOSITORY"
+      - run: gh release create "$GITHUB_REF_NAME" files/* --draft --verify-tag --title "ToolDock $GITHUB_REF_NAME" --notes-file docs/release-notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}

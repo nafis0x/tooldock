@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import sys
 import time
 
@@ -158,7 +159,8 @@ def test_programs_left_behind_do_not_block_the_result(terminal, docs):  # noqa: 
     run = terminal.python(
         CHILD + f"subprocess.Popen([sys.executable, '-c', {child!r}]); time.sleep(1); print('done')"
     )
-    assert run["status"] == "completed" and run["seconds"] < 10 and not is_beating(docs)
+    seconds = terminal.client.box.runs.get(run["run_id"])["result"]["seconds"]
+    assert run["status"] == "completed" and seconds < 10 and not is_beating(docs)
 
 
 def test_slow_command_continues_in_the_background(terminal, monkeypatch):  # noqa: F811
@@ -300,3 +302,63 @@ def test_environment(terminal):  # noqa: F811
 def test_strange_variable_names_are_refused(terminal, name):  # noqa: F811
     error = terminal.request([sys.executable, "-V"], environment={name: "1"})["error"]
     assert error["code"] == "INVALID_INPUT"
+
+
+def answer(terminal, command: list[str], **more) -> dict:  # noqa: F811
+    """Exactly what the AI gets."""
+    response = terminal.request(command, **more)
+    assert response["ok"]
+    return response["data"]
+
+
+@pytest.fixture
+def scripts(docs):
+    """An npm project. The scripts run Python, so no Node program is needed for the output."""
+
+    def write(**code: str) -> None:
+        for name, text in code.items():
+            (docs / f"{name}.py").write_text(text)
+        commands = {name: f'"{sys.executable}" {name}.py' for name in code}
+        (docs / "package.json").write_text(json.dumps({"name": "shop", "scripts": commands}))
+
+    if not shutil.which("npm"):
+        pytest.skip("npm is not installed")
+    return write
+
+
+def test_short_output_costs_almost_nothing(terminal):  # noqa: F811
+    assert answer(terminal, [sys.executable, "-c", "pass"]) == {"status": "completed"}
+    short = answer(terminal, [sys.executable, "-c", "print('one'); print(); print('two')"])
+    assert short == {"status": "completed", "output": "one\n\ntwo"}
+    run = terminal.client.box.runs.recent(1)[0]
+    assert run["sent_tokens"] > 0  # Activity still knows what it cost.
+
+
+def test_a_script_that_worked_shows_only_its_end(terminal, scripts):  # noqa: F811
+    lines = "for n in range(40): print('compiled a file with a long name', n)\n"
+    scripts(
+        quiet="pass", build=lines + "print('Build done')", odd="print('error: old key')\n" + lines
+    )
+    assert answer(terminal, ["npm", "run", "quiet"]) == {"status": "completed"}
+    build = answer(terminal, ["npm", "run", "build"])
+    assert build["end_of_output"].endswith("39\nBuild done") and "npm" not in json.dumps(build)
+    assert build["log_lines"] > 40 and len(json.dumps(build)) < 320
+    whole = terminal.client.data("terminal_read_output", run_id=build["run_id"], search="name 0")
+    assert "long name 0" in whole["text"]
+    # The AI can ask for more, and complaints are never hidden.
+    more = answer(terminal, ["npm", "run", "build"], max_tokens=2000)
+    assert "long name 0" in more["output"]
+    assert "old key" in answer(terminal, ["npm", "run", "odd"])["problems"][0]["text"]
+
+
+def test_a_script_that_failed_shows_everything_as_before(terminal, scripts):  # noqa: F811
+    scripts(build="print('src/a.ts: error: missing name')\nraise SystemExit(2)")
+    failed = answer(terminal, ["npm", "run", "build"])
+    assert failed["status"] == "failed" and failed["exit_code"] and failed["run_id"]
+    assert "missing name" in failed["output"]
+
+
+def test_other_commands_are_not_cut_like_scripts(terminal):  # noqa: F811
+    code = "for n in range(30): print('commit', n, 'by a person')"
+    shown = answer(terminal, [sys.executable, "-c", code])
+    assert shown["output"].count("\n") == 29 and "end_of_output" not in shown

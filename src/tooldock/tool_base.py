@@ -21,6 +21,7 @@ class Result:
 
     data: dict
     source: tuple[str, int] | None = None
+    run_id: str | None = None  # The run this is about, so Activity can show what it cost.
 
 
 @dataclass(frozen=True)

@@ -2,7 +2,6 @@
 
 import os
 import sqlite3
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -91,7 +90,7 @@ def entry_problem(row: dict) -> str | None:
         return "the entry belongs to another connection"
     if not Path(str(entry.get("command", ""))).is_file():
         return "it points to a ToolDock that no longer exists"
-    if entry.get("command") != sys.executable:
+    if entry.get("command") != start_command(row["id"])[0]:
         return "it points to a different ToolDock installation"
     return None
 

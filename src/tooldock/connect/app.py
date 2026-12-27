@@ -6,6 +6,7 @@ import sys
 from pathlib import Path
 
 from tooldock.connect.settings_file import get_entry, set_entry
+from tooldock.system.helper import helper
 from tooldock.system.program import own_command
 
 ENTRY_NAME = "tooldock"
@@ -18,7 +19,10 @@ IN_TERMINAL = "In a terminal: close it and start it again."
 
 def start_command(connection_id: str) -> list[str]:
     """The command an AI app runs to start ToolDock. Full paths work without the user's PATH."""
-    return own_command("serve", "--connection", connection_id)
+    program = helper()
+    if program is None:
+        return own_command("serve", "--connection", connection_id)
+    return [str(program), "serve", "--connection", connection_id, "--engine", sys.executable]
 
 
 class App:
@@ -45,8 +49,14 @@ class App:
         command, *arguments = start_command(connection_id)
         return {"command": command, "args": arguments}
 
+    def full_entry(self, connection_id: str) -> dict:
+        """The new entry, with what the user or the app added to ToolDock's entry before."""
+        current = self.entry() or {}
+        added = current if connection_in(current) == connection_id else {}
+        return {**added, **self.new_entry(connection_id)}
+
     def connect(self, connection_id: str) -> None:
-        set_entry(self.settings_path(), self.section, ENTRY_NAME, self.new_entry(connection_id))
+        set_entry(self.settings_path(), self.section, ENTRY_NAME, self.full_entry(connection_id))
 
     def disconnect(self) -> None:
         set_entry(self.settings_path(), self.section, ENTRY_NAME, None)

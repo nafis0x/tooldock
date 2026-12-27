@@ -130,7 +130,10 @@ nav :focus-visible { outline-color: var(--mint); }
 .question .actions { justify-content: flex-end; margin-top: 0.3rem; }
 .first { display: grid; gap: 0.4rem; }
 .question pre, .command { padding: 0.8rem 0.9rem; border-radius: 8px; background: var(--side); color: #dcfae9; font-size: 0.95rem; user-select: text; }
-.restart ul { list-style: disc; padding-left: 1.2rem; }
+.restart { display: grid; gap: 0.25rem; list-style: disc; padding-left: 1.2rem; }
+.app-states { display: flex; flex-wrap: wrap; gap: 0.3rem 1.4rem; }
+.app-states li { display: flex; align-items: center; gap: 0.35rem; }
+.notes { white-space: pre-line; }
 
 /* Activity */
 .split { display: grid; grid-template-columns: minmax(13rem, 17rem) 1fr; gap: 1.25rem; align-items: start; }

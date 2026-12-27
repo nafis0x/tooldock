@@ -214,13 +214,13 @@ class Database:
             ).fetchone()
             return dict(row) if row else None
 
-    def mark_opened(self, connection_id: str, version: str) -> None:
-        """Remember that the AI app really started ToolDock, and which version."""
+    def mark_opened(self, connection_id: str, way: str) -> None:
+        """Remember that the AI app really started ToolDock, and how. See system/helper.py."""
         with self.open() as db:
             db.execute(
                 "UPDATE connections SET opened_at = COALESCE(opened_at, ?), opened_version = ? "
                 "WHERE id = ?",
-                (now(), version, connection_id),
+                (now(), way, connection_id),
             )
 
     def remove_connection(self, connection_id: str) -> None:

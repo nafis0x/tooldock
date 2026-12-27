@@ -22,8 +22,10 @@ from tooldock.connect.settings_file import ManualStepNeeded
 from tooldock.connect.setup import is_broad
 from tooldock.errors import INTERNAL_ERROR, INVALID_INPUT, ToolDockError
 from tooldock.storage.runs import RunStore
+from tooldock.system.helper import current_way
 from tooldock.system.log import log_error
-from tooldock.system.program import own_version
+from tooldock.system.paths import data_folder
+from tooldock.system.program import is_desktop_app, own_version
 from tooldock.terminal.logs import read_lines
 from tooldock.terminal.review import command_text
 from tooldock.terminal.runner import read_failures
@@ -82,7 +84,7 @@ class DesktopActions:
                     "opened": row is not None and row["opened_at"] is not None,
                     "needs_restart": row is not None
                     and row["opened_at"] is not None
-                    and row["opened_version"] != own_version(),
+                    and row["opened_version"] != current_way(),
                     "restart_steps": app.restart_steps,
                     "problem": entry_problem(row) if row else None,
                     "last_used": last_used.get(name),
@@ -415,6 +417,8 @@ def run_desktop_worker() -> None:
             send({"event": "changed", "waiting": waiting_commands(manager)})
 
     actions = DesktopActions(manager, tell_window)
+    if is_desktop_app():
+        threading.Thread(target=_refresh_entries, args=(manager, tell_window), daemon=True).start()
     threading.Thread(target=_start_saved_tunnel, args=(actions,), daemon=True).start()
     threading.Thread(target=_report_changes, args=(manager, send), daemon=True).start()
     for raw in sys.stdin.buffer:
@@ -424,6 +428,16 @@ def run_desktop_worker() -> None:
         ).start()
     actions.browser.turn_off()
     os._exit(0)
+
+
+def _refresh_entries(manager: Manager, tell_window: Callable[[], None]) -> None:
+    try:
+        # ToolDock runs, so an update that was stopped in the middle is over too.
+        (data_folder() / "updating").unlink(missing_ok=True)
+        manager.refresh_entries()
+    except (ToolDockError, OSError) as error:
+        log_error("refresh entries", error)
+    tell_window()
 
 
 def _start_saved_tunnel(actions: DesktopActions) -> None:

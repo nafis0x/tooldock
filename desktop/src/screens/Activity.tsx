@@ -154,6 +154,14 @@ function Details({ item, version, go, price, onStop, onDelete }: { item: Run; ve
 function Facts({ run, price }: { run: Run; price: Price }) {
   const { seconds, full_tokens: full, sent_tokens: sent } = run;
   const percent = savedPercent(run);
+  if (full && full < 200 && percent === null) {
+    return (
+      <dl className="facts">
+        {seconds !== null && <div><dt>Time</dt><dd>{duration(seconds)}</dd></div>}
+        <div><dt>Tokens</dt><dd>Short output, nothing to save</dd></div>
+      </dl>
+    );
+  }
   return (
     <dl className="facts">
       {seconds !== null && <div><dt>Time</dt><dd>{duration(seconds)}</dd></div>}

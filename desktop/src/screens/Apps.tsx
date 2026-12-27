@@ -54,6 +54,7 @@ export function Apps({ state, reload }: ScreenProps) {
                 <Notice onClose={() => setHelping(null)}>
                   <p><strong>First, restart {app.title}.</strong></p>
                   <Steps apps={[app]} />
+                  <p>If your AI does not use ToolDock, start a new chat. An old chat may not know it yet.</p>
                   <p>If that does not help, disconnect {app.title} here and connect it again.</p>
                 </Notice>
               )}

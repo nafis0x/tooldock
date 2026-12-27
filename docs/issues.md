@@ -31,6 +31,11 @@ Problems we found while using ToolDock.
 | 23 | The Approvals page is not needed anymore | Medium | Fixed in v0.6 |
 | 24 | Websites are too hard to set up for people who are not technical | High | Test again |
 | 25 | Tests started through PowerShell have no short result | Medium | Fixed in v0.6 |
+| 26 | Updating takes too many steps | High | Test again |
+| 27 | Users must restart their AI apps after every update | High | Test again |
+| 28 | The restart message names only some AI apps | Medium | Fixed in v0.7 |
+| 29 | Commands with a short output cost more with ToolDock | Medium | Fixed in v0.7 |
+| 30 | ToolDock does not start in some Codex chats, and nobody tells the user | High | Fixed in v0.7 |
 
 Found on 2026-12-27 in v0.4.0 on Windows 11.
 
@@ -44,6 +49,11 @@ Some fixes are a little different from the plan below:
 - **Issue 21:** ToolDock cannot see if an AI is still working, so it always says that a restart stops that work.
 - **Issue 24:** "Try it now" is tested with Cloudflare. Installing Tailscale and signing in are tested only with a stand-in program.
   Nobody has connected the real Claude, ChatGPT or Gemini website yet. The app shows steps in words, without pictures.
+
+- **Issue 26:** The button works only after the first release is on GitHub, so nobody has used it for a real update yet.
+- **Issue 27:** The helper also remembers the list of tools. So ToolDock is ready for the AI at once, even on a slow computer.
+- **Issue 28:** This message now appears only when the helper changed. Other updates need no restart.
+- **Issue 30:** Claude Code, Gemini CLI and VS Code start ToolDock in their own way and were not changed.
 
 **Measured after the fixes, with our own test program and no real AI:**
 
@@ -427,6 +437,99 @@ ToolDock then does not see that it is a test. The AI got 1,067 tokens instead of
 **Fix:** Let the AI give settings such as `CHROMIUM_PATH` together with the command. Then it does not need PowerShell.
 
 **Code:** `src/tooldock/terminal_tools.py`, `src/tooldock/terminal/runner.py`
+
+## 26. Updating takes too many steps
+
+**Problem:** The user must find the installer, run it and choose "Do not uninstall" each time. This is annoying.
+
+**Fix:** Add an "Update now" button in ToolDock. It downloads the new version, checks it and installs it without questions.
+Say what is new, and let the user choose "Later".
+
+**Needs first:** a public place for the downloads (GitHub Releases), and a key that proves an update is really from us.
+The key is free. It is not the same as the certificate that stops the Windows warning.
+
+**Code:** `desktop/src-tauri`, `.github/workflows/desktop.yml`
+
+## 27. Users must restart their AI apps after every update
+
+**Problem:** The AI app starts ToolDock and keeps talking to that copy. An update has to close it, so the chat loses ToolDock.
+
+**Fix:** Put a very small helper program between the AI app and ToolDock. The AI app starts only the helper.
+During an update, the helper keeps running, waits, and then connects to the new ToolDock. The chat does not notice.
+
+- The user must still restart the AI app if the helper itself changes. This should be rare.
+- A command that is running during the update still stops. ToolDock should wait until it is finished, or ask first.
+- Each AI app must be restarted one last time to change to the helper.
+
+**Check first:** If an update adds new tools, find out if Codex and Claude Code show them in an open chat.
+
+**Code:** new helper program, `src/tooldock/connect/app.py`, `desktop/src-tauri/installer.nsh`
+
+## 28. The restart message names only some AI apps
+
+**Problem:** After an update, the message said "Restart Codex to use it again". Other connected AI apps were not named.
+ToolDock names only apps that have already used it. Users then think that the message is only for Codex.
+
+**Fix:** Write the message for all AI apps:
+
+> **ToolDock was updated. Restart your AI apps to use it again.**
+>
+> - **In VS Code (Codex, Claude Code and others):** Press Ctrl+Shift+P, type "Reload Window" and press Enter. Then open your chat again.
+> - **In a terminal:** Close the AI app and start it again.
+> - **Claude Desktop:** Quit it completely, then open it again.
+
+Below that, list every connected app and show which ones work again: "Codex: works again", "Claude Code: restart it".
+If an app has never used ToolDock, say "Claude Code: not opened yet".
+
+**Code:** `desktop/src/Restart.tsx`, `src/tooldock/desktop.py`
+
+## 29. Commands with a short output cost more with ToolDock
+
+**Problem:** ToolDock adds about 20 tokens to each answer (run ID, status and time). When the output is very short, this costs more than it saves:
+
+| Command | Without ToolDock | With ToolDock | After the fix, about |
+|---|---|---|---|
+| `npm run typecheck` | 11 | 31 | 14 |
+| `npm run build` | 177 | 186 | 48 |
+
+The comparison is also not fair to ToolDock. Codex's own terminal can add about 26 tokens to each answer too, and we do not count that.
+
+**Do not send these commands to the normal terminal.** The same command can print a long error next time, and then ToolDock saves a lot.
+ToolDock also cannot know how long the output will be before the command runs.
+
+**Fix:** Make the answer shorter when a command worked:
+
+- If the whole output is in the answer, leave out the run ID and the time. The AI does not need them.
+- Leave out the lines that npm adds, like "> typecheck".
+- For scripts like `npm run build`, send only the last few lines. Say that there is more, so the AI can ask for it.
+  Do not do this for other commands, such as `git log`, because there the output is what the AI wants.
+- If a command fails, change nothing. Then the AI needs the details.
+- In Activity, say "Short output, nothing to save" instead of showing two numbers.
+
+**Code:** `src/tooldock/terminal_tools.py`, `desktop/src/screens/Activity.tsx`
+
+## 30. ToolDock does not start in some Codex chats, and nobody tells the user
+
+**Problem:** We asked Codex to run tests in an old chat, without saying "ToolDock". Codex used its own terminal.
+It did not ignore ToolDock. It could not use it, because ToolDock did not start in this chat.
+Codex starts ToolDock inside the folder of the chat. This chat was from an older folder that does not exist anymore.
+Codex wrote "The directory name is invalid" in its own log, but the user saw nothing useful.
+
+**A second risk:** Codex waits 10 seconds for ToolDock to start. In this test, on a busy computer, one start took about 10 seconds.
+The AI can also send its first commands before ToolDock is ready.
+
+**Fix:**
+
+- Tell Codex to always start ToolDock in ToolDock's own folder, with the setting `cwd`. Then the folder of the chat does not matter.
+- Give ToolDock more time to start, with the setting `startup_timeout_sec`.
+- Add both to apps that are already connected. Do not ask the user to connect again.
+- Check if the other AI apps have the same problem.
+- Make ToolDock start faster.
+- Under "Not working?", say: "If your AI does not use ToolDock, start a new chat."
+
+**Issue 6 is still open.** In this chat, the AI never knew about ToolDock. So we still do not know if it chooses ToolDock by itself.
+
+**Code:** `src/tooldock/connect/codex.py`, `desktop/src/Restart.tsx`
 
 # Test by hand
 

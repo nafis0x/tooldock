@@ -3,6 +3,7 @@ import type { ScreenProps } from "../App";
 import { engine, type Period, type Usage } from "../engine";
 import { cost, duration, localDate, money, number, plural } from "../format";
 import { Restart } from "../Restart";
+import { UpdateOffer } from "../Update";
 import { Button, CopyButton, Icon, Notice, Screen, Segments } from "../ui";
 
 const PERIODS = [["day", "Today"], ["month", "This month"], ["year", "This year"]] as const;
@@ -29,6 +30,7 @@ export function Home({ state, go, ask }: ScreenProps) {
           <Button kind="primary" onClick={ask}>Answer</Button>
         </Notice>
       )}
+      <UpdateOffer />
       <Restart state={state} />
       {!state.recording && (
         <Notice kind="warning"><p>Counting is off, so these numbers do not change.</p><Button onClick={() => go("Settings")}>Open Settings</Button></Notice>

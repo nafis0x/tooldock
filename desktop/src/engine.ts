@@ -191,6 +191,27 @@ export async function pickFolder(): Promise<string | null> {
   return isTauri() ? invoke<string | null>("pick_folder") : "D:\\Clients\\Harbor Foods";
 }
 
+export interface NewVersion {
+  version: string;
+  notes: string;
+}
+
+/** Asks GitHub for a newer version. Null when this is the newest one. */
+export async function findUpdate(): Promise<NewVersion | null> {
+  if (isTauri()) return invoke<NewVersion | null>("find_update");
+  return new URLSearchParams(location.search).has("new") ? { version: "0.8.0", notes: "Reads scanned PDF pages.\nStarts faster." } : null;
+}
+
+export async function installUpdate(): Promise<void> {
+  if (isTauri()) await invoke("install_update");
+}
+
+export function onUpdateProgress(callback: (percent: number) => void): () => void {
+  if (!isTauri()) return () => {};
+  const stop = listen<number>("update-progress", (event) => callback(event.payload));
+  return () => void stop.then((unlisten) => unlisten());
+}
+
 export async function restartEngine(): Promise<void> {
   if (isTauri()) await invoke("restart_engine");
 }

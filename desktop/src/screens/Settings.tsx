@@ -1,7 +1,8 @@
 import { useState } from "react";
 import type { ScreenProps } from "../App";
-import { type AppState, type Check, engine, OWN_PRICE, pickFolder } from "../engine";
+import { type AppState, type Check, engine, findUpdate, type NewVersion, OWN_PRICE, pickFolder } from "../engine";
 import { money } from "../format";
+import { looksForUpdates, Offer, setLooksForUpdates } from "../Update";
 import { Button, Confirm, Notice, Screen, Switch, useWork } from "../ui";
 
 export function Settings({ state, reload }: ScreenProps) {
@@ -40,6 +41,7 @@ export function Settings({ state, reload }: ScreenProps) {
             if (folder) await engine.setExportFolder(folder);
           })}>Change</Button>
         </li>
+        <li><Updates version={state.version} /></li>
         <li><PriceChoice state={state} save={(model, dollars) => run(() => engine.setPrice(model, dollars))} /></li>
         <li>
           <div className="row">
@@ -59,6 +61,34 @@ export function Settings({ state, reload }: ScreenProps) {
         </li>
       </ul>
     </Screen>
+  );
+}
+
+function Updates({ version }: { version: string }) {
+  const [automatic, setAutomatic] = useState(looksForUpdates);
+  const [answer, setAnswer] = useState<NewVersion | "newest" | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  return (
+    <>
+      <div className="row">
+        <div>
+          <h2>Updates</h2>
+          <p>You have version {version}. ToolDock asks GitHub once a day if there is a new one. It sends nothing about you or your files.</p>
+        </div>
+        <Switch label="Look for updates once a day" checked={automatic} onChange={(on) => { setLooksForUpdates(on); setAutomatic(on); }} />
+      </div>
+      {problem && <Notice kind="bad" onClose={() => setProblem(null)}>{problem}</Notice>}
+      {answer === "newest" && <Notice kind="good" onClose={() => setAnswer(null)}>You have the newest version.</Notice>}
+      {answer && answer !== "newest" && <Offer update={answer} />}
+      <Button work={async () => {
+        setProblem(null);
+        try {
+          setAnswer((await findUpdate()) ?? "newest");
+        } catch (error) {
+          setProblem(typeof error === "string" ? error : "ToolDock could not look for a new version.");
+        }
+      }}>Look now</Button>
+    </>
   );
 }
 

@@ -95,6 +95,22 @@ def _program_words(words: list[str]) -> list[str]:
 
 def _script_words(command: list[str], folder: Path) -> list[str] | None:
     """Return what a script from package.json runs, with the extra words of the command."""
+    script = _script(command, folder)
+    if script is None or set(script) & set("&|;<>"):
+        return None  # Several commands. Extra options would only reach the last one.
+    parts = script.split()
+    while parts and (parts[0] == "cross-env" or re.match(r"\w+=", parts[0])):
+        parts = parts[1:]
+    end = command.index("--") if "--" in command else len(command)
+    return parts + command[end + 1 :] or None
+
+
+def is_script(command: list[str], folder: Path) -> bool:
+    """Say whether a command runs a script from package.json, such as npm run build."""
+    return _script(command, folder) is not None
+
+
+def _script(command: list[str], folder: Path) -> str | None:
     runner = _name(command[0])
     if runner not in SCRIPT_RUNNERS:
         return None
@@ -108,15 +124,9 @@ def _script_words(command: list[str], folder: Path) -> list[str] | None:
         return None
     try:
         package = json.loads((folder / "package.json").read_text(encoding="utf-8-sig"))
-        script = str(package["scripts"][words[0]])
+        return str(package["scripts"][words[0]])
     except (OSError, ValueError, KeyError, TypeError, IndexError):
         return None
-    if set(script) & set("&|;<>"):
-        return None  # Several commands. Extra options would only reach the last one.
-    parts = script.split()
-    while parts and (parts[0] == "cross-env" or re.match(r"\w+=", parts[0])):
-        parts = parts[1:]
-    return parts + command[end + 1 :] or None
 
 
 def _reporter(words: list[str]) -> str:

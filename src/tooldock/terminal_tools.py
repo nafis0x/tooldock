@@ -21,6 +21,9 @@ WAIT_SECONDS = 45  # AI apps give up on slow calls, so answer before they do.
 ANSWER_SECONDS = 45  # The first time, wait this long for the user to click Allow.
 ASK_AGAIN_SECONDS = 3  # How long to wait when the user already had time to answer.
 SHOWN_FAILURES = 20
+USUAL_TOKENS = 500
+SCRIPT_LINES = 4  # Enough to see that a build worked. The AI can ask for more.
+SCRIPT_TOKENS = 60
 Word = Annotated[str, StringConstraints(max_length=8000)]
 RunId = Annotated[str, Field(description="Run ID from an earlier result")]
 
@@ -47,7 +50,7 @@ class RunArguments(Arguments):
     time_limit_minutes: int = Field(
         0, ge=0, le=480, description="0 means 10, or 60 in the background"
     )
-    max_tokens: int = Field(500, ge=100, le=10_000)
+    max_tokens: int = Field(USUAL_TOKENS, ge=100, le=10_000)
 
 
 class RunIdArguments(Arguments):
@@ -102,6 +105,7 @@ def terminal_run(box, arguments: RunArguments) -> Result:
         test_tool=tool,
         report_name=report_name,
         environment={**arguments.environment, **reports.report_environment(tool, report)},
+        is_script=reports.is_script(arguments.command, place),
         chosen_tests=bool(arguments.test_ids),
     )
     box.runner.start(run_id, plan)
@@ -141,7 +145,7 @@ def terminal_status(box, arguments: RunIdArguments) -> Result:
     if run["status"] == "running":
         box.runner.wait(run["id"], WAIT_SECONDS)
         run = _find_run(box, arguments.run_id)
-    return _summary(box, run, 500)
+    return _summary(box, run, USUAL_TOKENS)
 
 
 def terminal_stop(box, arguments: RunIdArguments) -> Result:
@@ -161,7 +165,7 @@ def terminal_get_errors(box, arguments: ErrorArguments) -> Result:
             details = failure["details"].strip("\n")
             data = {"test_id": failure["test_id"], "location": failure["location"]}
             data["details"] = _middle_cut(details, arguments.max_tokens)
-            return Result(data, _full_size(run))
+            return Result(data, _full_size(run), run["id"])
     raise ToolDockError(INVALID_INPUT, "test_id: This run has no failed test with that ID.")
 
 
@@ -173,7 +177,7 @@ def terminal_read_output(box, arguments: OutputArguments) -> Result:
         data["text"], following = excerpt(lines, arguments.start_line, arguments.max_tokens)
         if following:
             data["next_line"] = following
-        return Result(data, _full_size(run))
+        return Result(data, _full_size(run), run["id"])
     wanted = arguments.search.casefold()
     matches, used = [], 0
     for number in range(arguments.start_line, len(lines) + 1):
@@ -186,7 +190,7 @@ def terminal_read_output(box, arguments: OutputArguments) -> Result:
                 break
             matches.append(text)
     data["text"] = "\n".join(matches)
-    return Result(data, _full_size(run))
+    return Result(data, _full_size(run), run["id"])
 
 
 def _find_run(box, run_id: str) -> dict:
@@ -221,7 +225,7 @@ def _summary(box, run: dict, max_tokens: int) -> Result:
         data["seconds"] = round(time.time() - run["started"])
         if lines:
             data["last_line"] = last_lines(lines[-5:], 40)
-        return Result(data)
+        return Result(data, None, run["id"])
     tests = result.get("tests")
     if tests:
         data["tests"] = {name: value for name, value in tests.items() if value}
@@ -239,8 +243,16 @@ def _summary(box, run: dict, max_tokens: int) -> Result:
         if len(failures) > SHOWN_FAILURES:
             data["note"] = f"Only the first {SHOWN_FAILURES} failures are shown."
         if tests["outcome"] in ("passed", "failed", "no_tests"):
-            return Result(data, _full_size(run))
+            return Result(data, _full_size(run), run["id"])
         data["note"] = "The test run did not finish properly, so do not treat it as passed."
+    elif run["status"] == "completed":
+        short = _short_answer(lines, bool(result.get("script")), max_tokens)
+        if short is not None:
+            return Result(
+                {**({"run_id": run["id"]} if "log_lines" in short else {}), **short},
+                _full_size(run),
+                run["id"],
+            )
     output = last_lines(lines, max_tokens)
     if len(output) < sum(map(len, lines)):
         data["log_lines"] = len(lines)  # There is more to read than this.
@@ -250,7 +262,35 @@ def _summary(box, run: dict, max_tokens: int) -> Result:
         if problems:
             data["problems"] = problems
     data["output"] = output
-    return Result(data, _full_size(run))
+    return Result(data, _full_size(run), run["id"])
+
+
+def _short_answer(lines: list[str], is_script: bool, max_tokens: int) -> dict | None:
+    """Say only what the AI needs when a command worked. None if the output is too long for that.
+
+    Without this, a command that prints two lines would cost more with ToolDock than without it.
+    """
+    total = len(lines)
+    if is_script:
+        # npm first repeats the name and the command, and may advertise a new version at the end.
+        lines = [
+            line
+            for at, line in enumerate(lines)
+            if not line.startswith("npm notice") and not (at < 5 and line.startswith("> "))
+        ]
+    text = "\n".join(lines).strip("\n")
+    size = estimate_tokens(text)
+    if is_script and size > SCRIPT_TOKENS and max_tokens == USUAL_TOKENS:
+        end = [line for line in lines if line.strip()][-SCRIPT_LINES:]
+        answer = {"status": "completed", "log_lines": total}
+        # A script can work and still complain about something.
+        problems = [item for item in problem_lines(lines, 3) if item["text"] not in end]
+        if problems:
+            answer["problems"] = problems
+        return {**answer, "end_of_output": last_lines(end, SCRIPT_TOKENS)}
+    if size > max_tokens:
+        return None
+    return {"status": "completed", **({"output": text} if text else {})}
 
 
 def _middle_cut(text: str, max_tokens: int) -> str:

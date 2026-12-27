@@ -99,11 +99,11 @@ def test_one_yes_in_the_window_is_enough(window, client, docs):
     run = client.data("terminal_run", workspace_id=workspace, command=command)
     assert run["output"] == "ran"
     shown = window.data("recent_runs")["runs"][0]
-    assert (shown["id"], shown["status"], shown["exit_code"]) == (run["run_id"], "completed", 0)
+    assert (shown["status"], shown["exit_code"]) == ("completed", 0)
     assert shown["seconds"] is not None and shown["sent_tokens"] > 0 and shown["full_tokens"] > 0
-    assert window.data("run_log", run_id=run["run_id"], first_line=-500)["lines"] == ["ran"]
-    assert window.data("delete_run", run_id=run["run_id"]) == {"deleted": 1}
-    assert not window.ask("run_log", run_id=run["run_id"])["ok"]
+    assert window.data("run_log", run_id=shown["id"], first_line=-500)["lines"] == ["ran"]
+    assert window.data("delete_run", run_id=shown["id"]) == {"deleted": 1}
+    assert not window.ask("run_log", run_id=shown["id"])["ok"]
 
 
 def test_no_in_the_window_and_the_switch_in_folders(window, client, docs):
@@ -146,9 +146,9 @@ def test_after_an_update_each_app_needs_a_restart(window, client, docs, monkeypa
     assert not app()["needs_restart"]  # It was never open, so nothing was lost.
     client.box.tools_were_listed()
     assert not app()["needs_restart"]
-    monkeypatch.setattr("tooldock.desktop.own_version", lambda: "99.0.0")
+    monkeypatch.setattr("tooldock.desktop.current_way", lambda: "99.0.0")
     assert app()["needs_restart"] and "Reload Window" in app()["restart_steps"][0]
-    monkeypatch.setattr("tooldock.tools.own_version", lambda: "99.0.0")
+    monkeypatch.setattr("tooldock.tools.way_of_this_process", lambda: "99.0.0")
     ToolBox(client.manager.database, client.connection_id).tools_were_listed()
     assert not app()["needs_restart"]
 

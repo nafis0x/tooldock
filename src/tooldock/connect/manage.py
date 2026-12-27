@@ -1,6 +1,7 @@
 """Connects and disconnects AI apps, and manages which folders they can read."""
 
 import secrets
+import sys
 from pathlib import Path
 
 from tooldock.connect.app import connection_in
@@ -12,6 +13,13 @@ from tooldock.permissions.folders import Folder, FolderPermissions
 from tooldock.storage.cache import DocumentCache
 from tooldock.storage.database import Database
 from tooldock.storage.runs import RunStore
+from tooldock.system.helper import delete_old_helpers, helper_folder
+from tooldock.system.log import log_error
+
+
+def _is_this_tooldock(command: str) -> bool:
+    """Say whether an entry starts this installation, directly or through its helper."""
+    return command == sys.executable or Path(command).is_relative_to(helper_folder())
 
 
 class Manager:
@@ -52,6 +60,28 @@ class Manager:
             return False
         app.connect(connection_id)
         return True
+
+    def refresh_entries(self) -> None:
+        """After an update, bring ToolDock's own entries in the AI apps up to date."""
+        in_use = set()
+        for row in self.database.connections():
+            app = APPS.get(row["app"])
+            if app is None:
+                continue
+            try:
+                entry = app.entry() or {}
+                wanted = app.new_entry(row["id"])
+                if (
+                    connection_in(entry) == row["id"]
+                    and _is_this_tooldock(str(entry.get("command", "")))
+                    and any(entry.get(key) != value for key, value in wanted.items())
+                ):
+                    app.connect(row["id"])
+                in_use.add(str((app.entry() or {}).get("command", "")))
+            except ManualStepNeeded as problem:
+                log_error(f"refresh {row['app']}", problem)
+                return  # Keep every helper, because this app may still use an old one.
+        delete_old_helpers(in_use)
 
     def disconnect(self, app_name: str) -> str | None:
         """Remove access first, then the app's entry. Returns a note if the user must finish it."""
