@@ -58,7 +58,7 @@ It downloads the same public PDF (NIST SP 800-53), makes the other files, asks t
 
 ## When it does not help
 
-- **Short outputs.** Under about 500 tokens, there is almost nothing to save.
+- **Short outputs.** In 24 real commands, outputs under 1,000 tokens got only 4% smaller. Longer ones got 80% smaller.
 - **Very short chats.** Each new chat costs about 1,300 tokens, because your AI reads what ToolDock can do.
 - **If your AI already reads only parts.** The numbers above compare ToolDock with reading everything. For the 2,000 tests, reading only the last 30 lines costs 290 tokens. ToolDock needs 137, but it also names every failed test for sure.
 

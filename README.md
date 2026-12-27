@@ -13,7 +13,7 @@ It works with Codex, Claude Code and other AI apps, on Windows, Mac and Linux.
   <img src="docs/images/home-light.png" alt="The Home screen shows how many tokens and how much money ToolDock saved" width="800">
 </picture>
 
-*The pictures show example data.*
+*This picture and the one of Activity show example data.*
 
 ## The result
 
@@ -28,6 +28,12 @@ Tokens are the small pieces of text that an AI reads and that you pay for.
 | 2,000 tests, usual output | 1,004 | 137 | **86%** | Exact |
 
 "Without ToolDock" means that the AI reads the whole file or output. You can [repeat this test](benchmarks/README.md) in about one minute.
+
+These are the 8 questions about the PDF, with the real numbers from the test:
+
+<img src="docs/images/real-test.png" alt="All 8 questions with their tokens. Every answer was found. Together they needed 7,553 tokens, and reading the whole PDF once needs 410,573" width="520">
+
+**It helps with big things, not with small ones.** We looked at 24 commands from real work. The 4 with more than 1,000 tokens of output got 80% smaller. The 20 shorter ones got only 4% smaller.
 
 ## Start in 3 steps
 
@@ -75,7 +81,7 @@ A command can do everything that you can do on your computer, also outside the f
 ## This is a beta
 
 - **Windows** is tested by hand and automatically. **Mac and Linux** are tested only automatically. Please tell us if it works for you.
-- ToolDock does not help with short outputs. Under about 500 tokens, there is almost nothing to save.
+- ToolDock does not help much with short outputs. Under about 1,000 tokens, there is little to save.
 - Each new chat costs about 1,300 tokens, because your AI reads what ToolDock can do.
 
 See everything it [can and cannot read](docs/limits.md), and the [known issues](docs/project/issues.md).
