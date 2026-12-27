@@ -8,7 +8,7 @@ Revised 25 December 2026. Workbook inspection moved out of the first release.
 
 **Architecture:** A Python package owns permissions, documents and test runs. MCP and CLI adapters call the same services. The desktop app and website connection come after both features work locally.
 
-**Tech Stack:** Python 3.12, uv, pytest, MCP, MarkItDown, pypdfium2, SQLite. Later Rust, Tauri 2, TypeScript, React, Vite.
+**Tech Stack:** Python 3.12, uv, pytest, MCP, pypdfium2, MarkItDown, openpyxl, SQLite. Later Rust, Tauri 2, TypeScript, React, Vite.
 
 **Spec:** [Design](../specs/2026-12-19-foundation-design.md) and [contracts](../specs/local-tools.md)
 
@@ -202,33 +202,65 @@ ToolDock/
   src/tooldock/
     cli.py              commands the user types
     mcp_server.py       where AI apps connect
-    tools.py            the list of tools, shared by both files above
+    tools.py            runs tools, shared by both files above
+    tool_base.py        what every tool has: name, instructions and inputs
+    document_tools.py   the document tools
+    terminal_tools.py   the command and test tools
+    desktop.py          answers the desktop app window
+    browser/            lets websites read chosen folders (task 7)
+      access.py         turns it on and off, and watches the tunnel
+      tunnels.py        starts Tailscale, Cloudflare or the user's own tunnel
+      server.py         the local web server behind the tunnel
+      limits.py         refuses wrong, large or too many requests
+      signin.py         signs websites in and checks their tokens
+      pairing.py        the codes that prove it is really the user
+      page.py           the page where the user types the code
+      console.py        browser access from the command line
     errors.py           all error codes and messages
+    tokens.py           estimates token counts
     permissions/
       folders.py        which folders an AI can read
+      listing.py        shows the files in a folder
+      blocked.py        secret places that are never opened
       commands.py       which commands the user approved (task 5)
     connect/
       setup.py          finds AI apps and guides the user
+      manage.py         connects apps and allows folders
       doctor.py         finds setup problems
       claude_code.py    one file for each AI app
     documents/
       convert.py        file to Markdown
       worker.py         runs the conversion in a separate process
+      tables.py         finds bordered tables in PDFs
+      index.py          reuses saved documents or converts new ones
       outline.py        headings, pages and sections
       search.py         finds text and returns excerpts
+      reader.py         builds the answers for the AI
     terminal/           added in task 5
-      runner.py         starts and stops commands
-      reports.py        turns test output into short results
-      logs.py           saves logs and hides secrets
+      programs.py       finds the program to start
+      runner.py         starts, watches and stops commands
+      reports.py        turns test reports into short results
+      logs.py           saves logs and reads parts of them
+      redact.py         hides passwords and keys
+      review.py         asks the user about new commands
     usage/
       record.py         counts what was sent and saved
       report.py         daily, monthly and yearly totals
     storage/
       database.py       settings and permissions
       cache.py          saved document indexes
+      runs.py           commands that were run
+      websites.py       which websites signed in
     system/
-      processes.py      time and memory limits
-  desktop/              the desktop app window (task 6)
+      processes.py      memory limits and stopping helpers
+      paths.py          where files are kept
+      log.py            local error log without document text
+      person.py         tells a person from a program
+      program.py        how ToolDock starts another copy of itself
+  desktop/              the desktop app (task 6)
+    src/                the window: one file for each screen
+    src-tauri/          the app shell: tray, notifications and installer
+    engine/             packs Python and ToolDock for people without Python
   tests/                same folder names as src/tooldock
   docs/                 plans and specifications
   benchmarks/           token and speed comparisons
@@ -249,9 +281,9 @@ ToolDock/
 - [x] Install desktop packages. Run npm run build and npm run tauri build -- --debug --no-bundle from desktop. Verified on Windows with Rust 1.100.1.
 - [x] Verify all three lockfiles exist and exclude local caches and binaries.
 - [x] Put the project under version control.
-- [ ] Confirm the README setup steps work in a new terminal, including finding uv.
-- [ ] Rename the empty core, engines and adapters folders to the structure above, and update the README.
-- [ ] Run tests and lint automatically on Windows, macOS and Linux for every push.
+- [x] Confirm the README setup steps work in a new environment. Tested on Windows in a folder with spaces and Bangla letters.
+- [x] Rename the empty core, engines and adapters folders to the structure above, and update the README.
+- [x] Run tests and lint automatically on Windows, macOS and Linux for every push.
 
 **Done when** a new contributor can follow the README and all checks pass on three systems.
 
@@ -268,10 +300,10 @@ Files: `storage/database.py`, `permissions/folders.py`, `errors.py` and `cli.py`
 5. Hash the opened file. The hash is its revision. Later steps use this open file, never the path again.
 
 **Steps**
-- [ ] Create the database with connections, grants and a schema version.
-- [ ] Implement resolve_read(connection, workspace_id, relative_path).
-- [ ] Add allow, revoke and status.
-- [ ] Start it once, review and commit.
+- [x] Create the database with connections, grants and a schema version.
+- [x] Implement resolve_read(connection, workspace_id, relative_path).
+- [x] Add allow, revoke and status.
+- [x] Start it once and review.
 
 | Edge case | Expected |
 |---|---|
@@ -302,9 +334,9 @@ Known limit: a hard link inside the folder looks like an ordinary file, so its o
 Files: `tools.py`, `mcp_server.py` and `connect/`.
 
 **Steps**
-- [ ] Implement workspace_list once in tools.py, then expose it through MCP and `tooldock call`.
-- [ ] Implement `serve`, `setup`, `connect`, `disconnect` and `doctor`.
-- [ ] Connect Claude Code first, then Claude Desktop, VS Code, Gemini CLI and Codex.
+- [x] Implement workspace_list once in tools.py, then expose it through MCP and `tooldock call`.
+- [x] Implement `serve`, `setup`, `connect`, `disconnect` and `doctor`.
+- [ ] Settings for all five apps are tested. Ask a real question in each: Claude Code first, then Claude Desktop, VS Code, Gemini CLI and Codex.
 - [ ] Publish a compatibility table with versions, setup steps, limits and failures.
 
 | Edge case | Expected |
@@ -330,13 +362,24 @@ Files: `tools.py`, `mcp_server.py` and `connect/`.
 ## 4. Markdown converter
 **Result:** the AI finds an answer in a long document by reading only the relevant sections.
 
-**Method:** use Microsoft MarkItDown (MIT license), the same method as the owner's existing converter, for PDF, DOCX, XLSX, PPTX, CSV and TXT. Install MarkItDown as a package and write a small ToolDock wrapper around it. Do not copy the existing converter, because it is built for web uploads. Use it as a reference for:
+**Method:** use Microsoft MarkItDown for Word and PowerPoint, PDFium for PDF, and openpyxl for Excel. ToolDock reads CSV and text itself. Install these as packages and write a small wrapper. Do not copy the existing converter, because it is built for web uploads. Use it as a reference for:
 - Conversion in a separate process with time, memory and output limits.
 - The archive size check for Office files, text encoding handling and whitespace cleanup.
 
 One exception: adapt its short Windows process control module, which is self-contained and also needed to stop commands in task 5.
 
-MarkItDown alone does not return PDF page numbers or mark PDF headings. ToolDock therefore splits a PDF with pypdfium2 and converts one page at a time. In a trial on 25 December 2026 with MarkItDown 0.1.6, all 60 synthetic pages kept the correct page number, at 0.185 seconds per page against 0.173 for the whole file. At that speed a 500-page PDF takes about 90 seconds the first time. Real documents still need testing.
+**Why PDFs do not use MarkItDown:** the plan was to use it one page at a time. That worked on simple samples but not on four real PDFs in the test stage.
+
+| | MarkItDown, page by page | PDFium |
+|---|---|---|
+| Time per page | 1.1 to 1.6 seconds. A 152-page report did not finish in 110 seconds | 0.04 to 0.12 seconds. The same report took 18 seconds |
+| Two-column pages | Turned text into false tables | Correct reading order |
+| Spaces between words | Sometimes lost | Kept |
+| Borderless tables | Could separate numbers from labels | Rows stay on one line |
+
+These are single runs on one Windows computer with several PDFs converting at once. ToolDock adds headings, page numbers and bordered tables itself.
+
+**Why Excel does not use MarkItDown:** it shows empty cells and missing formula results alike as NaN and has no row limit.
 
 Files: `documents/`, `storage/cache.py` and `system/processes.py`.
 
@@ -348,13 +391,13 @@ Files: `documents/`, `storage/cache.py` and `system/processes.py`.
 5. Later calls reuse the index while the file is unchanged. Revoking a folder deletes its indexes.
 
 **Steps**
-- [ ] Record time and memory for sample PDFs, then set limits for size, pages, time and memory.
-- [ ] Add only the MarkItDown extras for these formats, and record their effect on install size and startup time.
-- [ ] Write the wrapper with ToolDock error codes, and adapt the Windows process control module.
-- [ ] Implement PDF conversion, the outline and search. Then add Word, PowerPoint, Excel, CSV and TXT.
-- [ ] Add document_outline, document_search, document_read_section and document_export_markdown to MCP and CLI.
-- [ ] Write tool descriptions that tell the AI to use the outline or search before exporting. Check that clients follow them.
-- [ ] Record usage and add `tooldock stats`, following the usage and savings section. Add command savings in task 5.
+- [x] Record time for sample PDFs and set limits: 100 MB, 2,000 pages, 15 minutes and 2 GB of memory.
+- [x] Add only the MarkItDown extras for Word and PowerPoint. The full install is about 210 MB on Windows.
+- [x] Write the wrapper with ToolDock error codes, and adapt the Windows process control module.
+- [x] Implement PDF conversion, the outline and search. Then add Word, PowerPoint, Excel, CSV and TXT.
+- [x] Add document_outline, document_search, document_read_section and document_export_markdown to MCP and CLI.
+- [ ] Tool descriptions tell the AI to use the outline or search before exporting. Check that clients follow them.
+- [x] Record usage and add `tooldock stats`, following the usage and savings section. Add command savings in task 5.
 - [ ] In the test stage, run the document trials in the [validation plan](2026-12-19-validation.md).
 
 | Edge case | Expected |
@@ -392,25 +435,40 @@ Files: `documents/`, `storage/cache.py` and `system/processes.py`.
 
 Files: `terminal/` and `permissions/commands.py`.
 
-**How it works**
-1. The AI requests a command. A new one returns APPROVAL_REQUIRED and does not start.
-2. The user runs `tooldock approve`, sees the exact command and folder, then chooses once, always or deny.
-3. The AI repeats the request and the command starts.
-4. Short commands return a result. After 45 seconds the call returns a run ID and the command continues.
-5. The AI checks the run ID and requests more of the log only when needed.
+**How it works** (changed in v0.5, see [known issues](../../issues.md))
+1. The AI requests a command. The first time in a folder, ToolDock asks the user and waits up to 45 seconds.
+2. The user clicks Allow in the desktop app, or runs `tooldock approve`. The command starts right away.
+3. Later commands of this AI app in this folder start without asking.
+4. After a no, commands stay off until the user turns them on.
+5. Short commands return a result. After 45 seconds the call returns a run ID and the command continues.
+6. The AI checks the run ID and requests more of the log only when needed.
 
 **Steps**
-- [ ] Implement approvals, then process control, then log storage with redaction.
-- [ ] Add pytest results from its structured report, not from screen text. Then add one JavaScript runner.
-- [ ] Add the terminal tools to MCP and CLI.
-- [ ] In the test stage, run the test runner trials in the validation plan.
+- [x] Implement approvals, then process control, then log storage with redaction.
+- [x] Add pytest results from its structured report, not from screen text. Vitest and Jest share a report format, so both work.
+- [x] Add the terminal tools to MCP and CLI.
+- [ ] Run the test runner trials with a real AI, following the validation plan.
+
+**First measurement:** 2,000 pytest tests with three failures, estimated tokens, one run on Windows on 25 December 2026. No AI was involved.
+
+| Way of running | Tokens | Names every failure |
+|---|---|---|
+| `pytest -v` | 42,575 | Yes |
+| `pytest` | 1,045 | Yes |
+| `pytest -q --tb=line` | 812 | Yes |
+| `pytest` with only the last 30 lines | 274 | Yes, in this case |
+| ToolDock | 133, plus 98 for one full error | Yes |
+
+ToolDock's six command tools add about 830 tokens of instructions once per session. Against careful flags the savings are therefore small for a single run. The clearer benefits are exact results, saved logs, background runs and long noisy builds.
+
 
 | Edge case | Expected |
 |---|---|
-| Folder allowed but commands not enabled | ACCESS_DENIED |
-| Approved `npm test`, requested `npm test -- --fix` | New approval |
-| Approval denied, expired after 10 minutes or used once already | Does not start |
-| AI repeats a request while approval is waiting | One pending approval |
+| Folder allowed, but the user was not asked about commands yet | One question. Nothing starts before a yes |
+| Another AI app or another folder | A new question |
+| The user said no, or turned commands off | Does not start, and shows as blocked in Activity |
+| AI sends several commands while the question is open | One question |
+| Settings from v0.4, where the switch meant "ask me" | Turned off. The user is asked once |
 | `&&`, pipes or `;` in arguments | Passed as plain text, never run as a second command |
 | Windows `.cmd` files such as npm with special characters | Rejected, because Windows passes them through a shell |
 | Test ID beginning with `--` | Rejected |
@@ -428,7 +486,7 @@ Files: `terminal/` and `permissions/commands.py`.
 | Two runs in one project | Separate IDs and logs |
 | Log text asks for another command | Treated as text. Approval still required |
 
-Known limits: redaction catches known patterns, not every secret. Commands have the user's normal system access. An agent with its own terminal can run commands without ToolDock.
+Known limits: on Linux and macOS, a command can keep running if ToolDock itself is killed. Command output can contain full paths. JavaScript tests are chosen by file, not by single test. Redaction catches known patterns, not every secret. Commands have the user's normal system access. An agent with its own terminal can run commands without ToolDock.
 
 **Done when** Claude Code completes the desktop outcome above and the result is compared with its normal terminal use.
 
@@ -440,12 +498,13 @@ Known limits: redaction catches known patterns, not every secret. Commands have 
 2. **Connections:** each app, its status, last use, folders and a disconnect button.
 3. **Folders:** add by browsing or dragging, and remove.
 4. **Approvals:** exact command, project and app, with once, always and deny. Deny is the default.
-5. **Runs:** live status, full log, stop and delete.
-6. **Usage:** charts by day, month and year, with savings and a breakdown by AI app. Estimates are clearly labeled.
+5. **Activity:** live status, full log, stop and delete.
+6. **Savings:** charts by day, month and year, with savings and a breakdown by AI app. Estimates are clearly labeled.
 
 **Steps**
-- [ ] Connect the window to the same Python services through one bundled worker, with request IDs and cleanup.
-- [ ] Build the screens. Check keyboard use, screen reader labels and contrast.
+- [x] Connect the window to the same Python services through one bundled worker, with request IDs and cleanup.
+- [x] Build the screens with labels, keyboard focus and tested chart colors.
+- [ ] Try the whole app with a keyboard only and with a screen reader.
 - [ ] Build installers and test them on clean computers without Python, Node or Rust.
 - [ ] Decide on code signing, because unsigned installers show security warnings.
 
@@ -453,12 +512,12 @@ Known limits: redaction catches known patterns, not every secret. Commands have 
 |---|---|
 | Worker crashes | Pending actions fail clearly. Restart once, then show help |
 | App opened twice | Existing window comes forward |
-| App closed while a command runs | Ask whether to stop it or keep running in the tray |
+| App closed while a command runs | The window hides in the tray. Commands belong to the AI app, so they continue |
 | Approval arrives while the window is hidden | Notification. Nothing starts without an answer |
 | Several approvals at once | Shown separately. No accidental double approval |
 | Permissions changed through the CLI | Window updates |
 | Folder deleted or renamed | Shown as unavailable with a fix |
-| Update or uninstall | Settings survive updates. Uninstall offers to remove client entries and data |
+| Update or uninstall | Settings survive updates. Uninstall removes ToolDock from the AI apps and offers to delete its data |
 | WebView2 missing | Installer handles it |
 
 **Done when** a non-developer connects an app and gets a cited PDF answer without help.
@@ -473,21 +532,22 @@ Known limits: redaction catches known patterns, not every secret. Commands have 
 | Tunnel set up by the user | Harder | No hosting for the project. The tunnel provider may be able to see traffic |
 | Relay hosted by ToolDock | Easiest | Continuing cost and security duty. The relay can see returned excerpts unless designed otherwise |
 
-Recommendation: use a tunnel for a small beta. Build a hosted relay only if people use it and funding covers it.
+Decided on 26 December 2026: use a tunnel for the beta. Build a hosted relay only if people use it and funding covers it. See the [security design](../specs/2026-12-26-browser-connection-design.md).
 
-**User steps:** turn on browser access, choose folders, copy the address into the website, then sign in and confirm on the computer.
+**User steps:** choose a tunnel and turn on browser access, choose folders, copy the address into the website, then type the pairing code on the page it opens.
 
 **Steps**
-- [ ] Write and review the security design, covering login, pairing, expiry, rate limits, stored data and cost.
-- [ ] Implement OAuth sign-in that works with the clients being tested.
-- [ ] Expose only the read-only document tools.
+- [x] Write the security design, covering login, pairing, expiry, rate limits, stored data and cost.
+- [x] Implement OAuth sign-in following the documentation of Claude and ChatGPT. Tested with a pretend website, also through a real Cloudflare tunnel.
+- [x] Expose only the read-only document tools.
+- [ ] Test Tailscale Funnel, which is recommended but not tried for real yet.
 - [ ] Test Claude first, then ChatGPT, then Gemini where the account and region allow it.
 - [ ] Get an independent security review before public release.
 
 | Edge case | Expected |
 |---|---|
 | Computer off, asleep or offline | Clear offline message. Nothing is queued for later |
-| Connection drops during a search | Clean failure. Reconnect automatically |
+| Connection drops during a search | Clean failure. The tunnel program reconnects. If it ends, ToolDock says so |
 | Address leaked or guessed | Useless without sign-in |
 | Pairing code reused, expired or guessed repeatedly | Rejected and limited |
 | Session expired or revoked | Denied on the next call |
@@ -534,4 +594,7 @@ Steps:
 | v0.2 | 5 | Run approved commands and tests |
 | v0.3 | 6 | Set up and control everything in a desktop app, with usage charts |
 | v0.4 | 7 | Search PDFs from browser AI |
+| v0.5 | [Known issues](../../issues.md) | Faster use, one permission for commands, savings on a Home screen, Playwright |
+| v0.6 | [Known issues](../../issues.md) | Easy website setup, clear steps after an update, a simpler Home screen |
+| v0.7 | [Known issues](../../issues.md) | First beta: update button, chats survive updates, shorter answers |
 | Later | 8 | Work on projects from the browser |

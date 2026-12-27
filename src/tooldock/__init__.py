@@ -1,1 +1,1 @@
-"""Local tools for AI clients."""
+"""Lets AI apps search documents and run commands with short results."""

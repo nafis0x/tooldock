@@ -12,7 +12,7 @@ The owner selected a Python engine shared by MCP and CLI plus a Tauri 2 shell wi
 
 ## Proposed implementation choices
 
-- One root pyproject and uv lock. Python 3.12, Pydantic contracts, official MCP SDK, openpyxl, DuckDB, MarkItDown for document conversion, pypdfium2 for splitting PDF pages and standard SQLite. FastAPI for the HTTP adapter. pytest and Ruff for development.
+- One root pyproject and uv lock. Python 3.12, Pydantic contracts, official MCP SDK, openpyxl for Excel, MarkItDown for Word and PowerPoint, pypdfium2 for PDF and standard SQLite. Add DuckDB and FastAPI only when a feature needs them. pytest and Ruff for development.
 - src/tooldock uses folders named after their purpose, listed in the [plan](../plans/2026-12-19-foundation.md#folder-structure). The CLI and MCP server call shared tools, which check permissions before calling documents or terminal code. Feature code never imports UI or transport code. Mirror folders in tests. benchmarks keeps synthetic inputs and measurement scripts separate.
 - desktop holds npm, Vite and TypeScript. desktop/src-tauri holds Cargo, Rust and desktop configuration. Build a minimal offline shell with no plugins or filesystem grants. Test on Windows first. Install only missing toolchains and build prerequisites. No feature code in setup.
 - During development use Vite locally. The eventual packaged app starts one bundled Python worker, exchanges request IDs and JSON over pipes and stops it on Quit. Keep logs on stderr. A separately launched local MCP server uses stdio and the same Python services. Scope each session to a client and workspace. Never infer client identity from model arguments.
