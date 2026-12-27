@@ -1,16 +1,22 @@
 name: Desktop app
 
-# Builds the app on all three systems. Downloads are under "Artifacts" on the run's page.
+# Builds the app on all three systems before a pull request is merged.
+# Downloads are under "Artifacts" on the run's page.
 # A tag such as v0.7.0 also makes a draft release. Nobody sees it until you publish it on GitHub.
 on:
   workflow_dispatch:
-  push:
-    branches: ["**"]
-    tags: ["v*"]
+  pull_request:
     paths: ["desktop/**", "src/**", "pyproject.toml", "uv.lock", ".github/workflows/desktop.yml"]
+  push:
+    tags: ["v*"]
 
 permissions:
   contents: read
+
+# A new push to a pull request stops its older run. On main and for releases, a run that started also finishes.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:

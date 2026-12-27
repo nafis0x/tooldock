@@ -1,11 +1,18 @@
 name: Tests
 
+# Runs for each pull request, and once more after merging it.
 on:
-  push:
   pull_request:
+  push:
+    branches: [main]
 
 permissions:
   contents: read
+
+# A new push to a pull request stops its older run. On main and for releases, a run that started also finishes.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
