@@ -1,8 +1,8 @@
-"""Decides which commands each AI app may run. The user answers for every new command."""
+"""Decides which AI apps may run commands. The user answers once for each app and folder."""
 
 import json
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 
 from tooldock.errors import (
     ACCESS_DENIED,
@@ -12,30 +12,21 @@ from tooldock.errors import (
     access_denied,
 )
 from tooldock.storage.database import Database
+from tooldock.system.program import is_desktop_app
 
-WAITING_SECONDS = 3600  # An unanswered request disappears after this.
-ANSWER_SECONDS = 600  # "Once" and "deny" stop counting after this.
-
-
-@dataclass(frozen=True)
-class CommandRequest:
-    """Everything an approval covers. Any difference needs a new approval."""
-
-    command: list[str]
-    program: str  # The full path of the program that will really start.
-    subfolder: str = ""
-    chooses_tests: bool = False  # The AI may also pick which tests to run.
-
-    def key(self) -> str:
-        return json.dumps(asdict(self), ensure_ascii=False, sort_keys=True)
+WAITING_SECONDS = 3600  # A question nobody answered disappears after this.
+WARNING = "It can run any command. A command can also change or delete files outside this folder."
 
 
 @dataclass(frozen=True)
-class WaitingRequest:
+class Question:
+    """An app that wants to run commands in a folder, and the first command it wants to run."""
+
     id: int
     app: str
     folder: str
-    request: CommandRequest
+    subfolder: str
+    command: list[str]
 
 
 class CommandPermissions:
@@ -43,106 +34,126 @@ class CommandPermissions:
         self.database = database
 
     def turn_on(self, connection_id: str, folder_id: str) -> None:
-        """Let an app ask to run commands in a folder it can already read."""
-        connection = self.database.connection(connection_id)
-        if connection is None or connection["website"]:
-            raise ToolDockError(ACCESS_DENIED, "Websites can never run commands.")
-        with self.database.open() as db:
-            db.execute(
-                "INSERT OR IGNORE INTO command_folders VALUES (?, ?)", (connection_id, folder_id)
-            )
+        """Let an app run any command in a folder it can already read."""
+        with self.database.open(changes=True) as db:
+            _turn_on(db, connection_id, folder_id)
 
     def turn_off(self, connection_id: str, folder_id: str) -> bool:
-        """Stop commands in a folder and forget every approval for it."""
+        """Stop commands in a folder. The app cannot ask again. Only the user can turn it on."""
         with self.database.open() as db:
             done = db.execute(
                 "DELETE FROM command_folders WHERE connection_id = ? AND folder_id = ?",
                 (connection_id, folder_id),
             )
+            if done.rowcount:
+                _save_question(db, connection_id, folder_id, "", [], "no")
             return done.rowcount > 0
 
     def is_on(self, connection_id: str, folder_id: str) -> bool:
         with self.database.open() as db:
             return _is_on(db, connection_id, folder_id)
 
-    def check_on(self, connection_id: str, folder_id: str) -> None:
-        if not self.is_on(connection_id, folder_id):
-            raise _commands_are_off()
+    def ask(
+        self, connection_id: str, folder_id: str, subfolder: str, command: list[str]
+    ) -> float | None:
+        """Return None if the app may run commands here. Otherwise ask the user.
 
-    def use_approval(self, connection_id: str, folder_id: str, request: CommandRequest) -> None:
-        """Return if the command may start now. A 'once' answer is used up by this."""
+        Returns when the user was first asked, so the caller can wait for the answer.
+        """
         with self.database.open() as db:
-            db.execute(
-                "DELETE FROM approvals WHERE answer = 'waiting' AND updated < ?",
-                (time.time() - WAITING_SECONDS,),
-            )
-            if not _is_on(db, connection_id, folder_id):
-                raise _commands_are_off()
-            row = db.execute(
-                "SELECT * FROM approvals WHERE connection_id = ? AND folder_id = ? AND request = ?",
-                (connection_id, folder_id, request.key()),
-            ).fetchone()
-            if row is not None:
-                fresh = time.time() - row["updated"] < ANSWER_SECONDS
-                if row["answer"] == "always":
-                    return
-                if row["answer"] == "once" and fresh:
-                    db.execute("DELETE FROM approvals WHERE id = ?", (row["id"],))
-                    return
-                if row["answer"] == "deny" and fresh:
-                    raise_later = _denied()
-                else:
-                    raise_later = _needs_approval()
-                    if row["answer"] != "waiting":
-                        db.execute(
-                            "UPDATE approvals SET answer = 'waiting', updated = ? WHERE id = ?",
-                            (time.time(), row["id"]),
-                        )
-            else:
-                raise_later = _needs_approval()
-                db.execute(
-                    "INSERT INTO approvals (connection_id, folder_id, request, answer, updated) "
-                    "VALUES (?, ?, ?, 'waiting', ?)",
-                    (connection_id, folder_id, request.key(), time.time()),
-                )
-        # Raised after the block above, so the waiting request is saved first.
-        raise raise_later
+            known, asked = _look_up(db, connection_id, folder_id)
+        if known:
+            return asked
+        with self.database.open(changes=True) as db:
+            # Another command may have asked in the meantime.
+            known, asked = _look_up(db, connection_id, folder_id)
+            if known:
+                return asked
+            _check_connection(db, connection_id)
+            return _save_question(db, connection_id, folder_id, subfolder, command, "waiting")
 
-    def waiting(self) -> list[WaitingRequest]:
-        return self._list("waiting", time.time() - WAITING_SECONDS)
-
-    def always(self) -> list[WaitingRequest]:
-        return self._list("always", 0)
-
-    def answer(self, approval_id: int, answer: str) -> bool:
-        """Save the user's answer: once, always or deny. False if the request is gone."""
-        with self.database.open() as db:
-            done = db.execute(
-                "UPDATE approvals SET answer = ?, updated = ? WHERE id = ? AND answer = 'waiting'",
-                (answer, time.time(), approval_id),
-            )
-            return done.rowcount > 0
-
-    def forget(self, approval_id: int) -> None:
-        """Take back an "always" answer. The app has to ask again."""
-        with self.database.open() as db:
-            db.execute("DELETE FROM approvals WHERE id = ? AND answer = 'always'", (approval_id,))
-
-    def _list(self, answer: str, since: float) -> list[WaitingRequest]:
+    def waiting(self) -> list[Question]:
         with self.database.open() as db:
             rows = db.execute(
-                "SELECT approvals.id, approvals.request, connections.app, folders.path "
-                "FROM approvals JOIN connections ON connections.id = approvals.connection_id "
-                "JOIN folders ON folders.id = approvals.folder_id "
-                "WHERE approvals.answer = ? AND approvals.updated >= ? ORDER BY approvals.id",
-                (answer, since),
+                "SELECT command_requests.*, connections.app, folders.path FROM command_requests "
+                "JOIN connections ON connections.id = command_requests.connection_id "
+                "JOIN folders ON folders.id = command_requests.folder_id "
+                "WHERE answer = 'waiting' AND asked >= ? ORDER BY command_requests.id",
+                (time.time() - WAITING_SECONDS,),
             )
             return [
-                WaitingRequest(
-                    row["id"], row["app"], row["path"], CommandRequest(**json.loads(row["request"]))
+                Question(
+                    row["id"], row["app"], row["path"], row["subfolder"], json.loads(row["command"])
                 )
                 for row in rows
             ]
+
+    def answer(self, question_id: int, allow: bool) -> bool:
+        """Save the user's answer. False if the question is gone."""
+        with self.database.open(changes=True) as db:
+            row = db.execute(
+                "SELECT * FROM command_requests WHERE id = ? AND answer = 'waiting'", (question_id,)
+            ).fetchone()
+            if row is None:
+                return False
+            if allow:
+                _turn_on(db, row["connection_id"], row["folder_id"])
+            else:
+                db.execute("UPDATE command_requests SET answer = 'no' WHERE id = ?", (row["id"],))
+            return True
+
+
+def _look_up(db, connection_id: str, folder_id: str) -> tuple[bool, float | None]:
+    """Return whether the user was asked, and since when an open question is waiting.
+
+    (True, None) means that commands are on.
+    """
+    if _is_on(db, connection_id, folder_id):
+        return True, None
+    row = db.execute(
+        "SELECT * FROM command_requests WHERE connection_id = ? AND folder_id = ?",
+        (connection_id, folder_id),
+    ).fetchone()
+    if row is None:
+        return False, None
+    if row["answer"] == "no":
+        raise _commands_are_off()
+    is_open = time.time() - row["asked"] < WAITING_SECONDS
+    return is_open, row["asked"] if is_open else None
+
+
+def _turn_on(db, connection_id: str, folder_id: str) -> None:
+    _check_connection(db, connection_id)
+    where = (connection_id, folder_id)
+    db.execute("INSERT OR IGNORE INTO command_folders VALUES (?, ?)", where)
+    db.execute("DELETE FROM command_requests WHERE connection_id = ? AND folder_id = ?", where)
+
+
+def _check_connection(db, connection_id: str) -> None:
+    row = db.execute(
+        "SELECT website FROM connections WHERE id = ? AND removed_at IS NULL", (connection_id,)
+    ).fetchone()
+    if row is None or row["website"]:
+        raise ToolDockError(ACCESS_DENIED, "Websites can never run commands.")
+
+
+def _save_question(
+    db, connection_id: str, folder_id: str, subfolder: str, command: list[str], answer: str
+) -> float:
+    asked = time.time()
+    db.execute(
+        "INSERT OR REPLACE INTO command_requests "
+        "(connection_id, folder_id, subfolder, command, answer, asked) VALUES (?, ?, ?, ?, ?, ?)",
+        (
+            connection_id,
+            folder_id,
+            subfolder,
+            json.dumps(command, ensure_ascii=False),
+            answer,
+            asked,
+        ),
+    )
+    return asked
 
 
 def _is_on(db, connection_id: str, folder_id: str) -> bool:
@@ -154,23 +165,29 @@ def _is_on(db, connection_id: str, folder_id: str) -> bool:
 
 
 def _commands_are_off() -> ToolDockError:
+    how = (
+        "open ToolDock, go to Folders and turn on Run commands"
+        if is_desktop_app()
+        else "run: tooldock allow-commands FOLDER"
+    )
     return ToolDockError(
-        ACCESS_DENIED,
-        "Commands are off for this folder. The user can run: tooldock allow-commands FOLDER",
+        APPROVAL_DENIED,
+        f"The user turned off commands in this folder. Nothing was run. The user can {how}",
     )
 
 
-def _needs_approval() -> ToolDockError:
+def needs_answer() -> ToolDockError:
+    how = (
+        "open ToolDock, go to Approvals and click Allow"
+        if is_desktop_app()
+        else "run: tooldock approve"
+    )
     return ToolDockError(
         APPROVAL_REQUIRED,
-        "Nothing was run. Ask the user to run 'tooldock approve' in a terminal, "
-        "then send exactly the same request again.",
+        "Nothing was run yet. Commands in this folder need one yes from the user. "
+        f"Ask the user to {how}. Then send the same request again.",
         retryable=True,
     )
-
-
-def _denied() -> ToolDockError:
-    return ToolDockError(APPROVAL_DENIED, "The user refused this command. Do not request it again.")
 
 
 def unknown_run() -> ToolDockError:

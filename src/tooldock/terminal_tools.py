@@ -1,12 +1,13 @@
 """The tools for running approved commands and tests."""
 
 import re
+import time
 from typing import Annotated
 
 from pydantic import Field, StringConstraints
 
-from tooldock.errors import INVALID_INPUT, ToolDockError
-from tooldock.permissions.commands import CommandRequest, unknown_run
+from tooldock.errors import APPROVAL_DENIED, INVALID_INPUT, ToolDockError
+from tooldock.permissions.commands import needs_answer, unknown_run
 from tooldock.terminal import reports
 from tooldock.terminal.logs import excerpt, last_lines, problem_lines, read_lines
 from tooldock.terminal.programs import check_batch_arguments, find_program
@@ -16,35 +17,31 @@ from tooldock.tokens import cut_to_tokens, estimate_tokens
 from tooldock.tool_base import Arguments, Result, Tool, Workspace
 
 WAIT_SECONDS = 45  # AI apps give up on slow calls, so answer before they do.
+ANSWER_SECONDS = 45  # The first time, wait this long for the user to click Allow.
+ASK_AGAIN_SECONDS = 3  # How long to wait when the user already had time to answer.
 SHOWN_FAILURES = 20
 Word = Annotated[str, StringConstraints(max_length=8000)]
 RunId = Annotated[str, Field(description="Run ID from an earlier result")]
 
 
-class CommandArguments(Arguments):
+class RunArguments(Arguments):
     workspace_id: Workspace
     command: list[Word] = Field(
         min_length=1,
         max_length=200,
-        description='Program and arguments as a list, such as ["npm", "run", "build"]. No shell syntax',
+        description='Program and arguments as a list, such as ["npm", "test"]. No shell syntax',
     )
     folder: str = Field("", description="Run inside this subfolder")
-    background: bool = Field(False, description="Return at once. For servers and long work")
-    time_limit_minutes: int = Field(
-        0, ge=0, le=480, description="0 means 10, or 60 in the background"
-    )
-
-
-class RunArguments(CommandArguments):
-    max_tokens: int = Field(500, ge=100, le=10_000)
-
-
-class TestArguments(CommandArguments):
     test_ids: list[Word] = Field(
         default_factory=list,
         max_length=100,
         description="Only these tests, using IDs from a result",
     )
+    background: bool = Field(False, description="Only for servers. Not for tests or builds")
+    time_limit_minutes: int = Field(
+        0, ge=0, le=480, description="0 means 10, or 60 in the background"
+    )
+    max_tokens: int = Field(500, ge=100, le=10_000)
 
 
 class RunIdArguments(Arguments):
@@ -63,37 +60,25 @@ class OutputArguments(RunIdArguments):
 
 
 def terminal_run(box, arguments: RunArguments) -> Result:
-    return _start(box, arguments, max_tokens=arguments.max_tokens)
-
-
-def terminal_run_tests(box, arguments: TestArguments) -> Result:
-    return _start(box, arguments, test_ids=arguments.test_ids)
-
-
-def _start(box, arguments, *, test_ids: list[str] | None = None, max_tokens: int = 500) -> Result:
-    """Check permission and approval, start the command and wait a short while for it."""
+    """Check permission, start the command and wait a short while for it."""
+    began = time.monotonic()
     folder = box.permissions.find_folder(box.connection_id, arguments.workspace_id)
-    box.commands.check_on(box.connection_id, folder.id)
     place = box.permissions.resolve_subfolder(folder, arguments.folder)
     if any("\0" in word for word in arguments.command) or not arguments.command[0].strip():
         raise ToolDockError(INVALID_INPUT, "command: Give a program name first.")
     program = find_program(arguments.command[0], place)
     words = arguments.command[1:]
-    is_test_run = test_ids is not None
-    tool = reports.report_tool(arguments.command, place) if is_test_run else None
+    tool = reports.report_tool(arguments.command, place)
+    reports.check_test_ids(tool, arguments.test_ids, place)
     run_id = box.runner.new_id()
     report_name = "report.xml" if tool == "pytest" else "report.json"
-    if is_test_run:
-        reports.check_test_ids(tool, test_ids, place)
+    report = box.runs.folder(run_id) / report_name
     if tool:
-        report = box.runs.folder(run_id) / report_name
-        words = words + reports.report_arguments(tool, arguments.command, report, test_ids)
+        words = words + reports.report_arguments(
+            tool, arguments.command, place, report, arguments.test_ids
+        )
     check_batch_arguments(program, words)
-    subfolder = place.relative_to(folder.path).as_posix()
-    request = CommandRequest(
-        arguments.command, program, "" if subfolder == "." else subfolder, chooses_tests=is_test_run
-    )
-    box.commands.use_approval(box.connection_id, folder.id, request)
+    _get_permission(box, folder, place, arguments.command)
     minutes = arguments.time_limit_minutes or (60 if arguments.background else 10)
     plan = Plan(
         box.connection_id,
@@ -104,21 +89,45 @@ def _start(box, arguments, *, test_ids: list[str] | None = None, max_tokens: int
         command_text(arguments.command),
         time_limit=minutes * 60,
         test_tool=tool,
-        is_test_run=is_test_run,
         report_name=report_name,
+        environment=reports.report_environment(tool, report),
     )
     box.runner.start(run_id, plan)
+    left = max(WAIT_SECONDS - (time.monotonic() - began), 1)
     if box.from_terminal:
-        box.runner.wait(run_id, float("inf"))
-    else:
-        box.runner.wait(run_id, 0.5 if arguments.background else WAIT_SECONDS)
-    return _summary(box, _find_run(box, run_id), max_tokens)
+        left = float("inf")
+    box.runner.wait(run_id, 0.5 if arguments.background else left)
+    result = _summary(box, _find_run(box, run_id), arguments.max_tokens)
+    if result.data["status"] == "running":
+        result.data["message"] = "Call terminal_status. It waits for the result."
+    return result
+
+
+def _get_permission(box, folder, place, command: list[str]) -> None:
+    """Return when the user allowed commands in this folder. Only the first command asks."""
+    subfolder = place.relative_to(folder.path).as_posix()
+    ask = (box.connection_id, folder.id, "" if subfolder == "." else subfolder, command)
+    try:
+        asked = box.commands.ask(*ask)
+        if asked is None:
+            return
+        # Waiting here lets the command start as soon as the user clicks Allow.
+        stop = time.monotonic() + max(asked + ANSWER_SECONDS - time.time(), ASK_AGAIN_SECONDS)
+        while time.monotonic() < stop:
+            time.sleep(0.3)
+            if box.commands.ask(*ask) is None:
+                return
+    except ToolDockError as error:
+        if error.code == APPROVAL_DENIED:
+            box.runs.add_blocked(box.connection_id, folder.id, command_text(command))
+        raise
+    raise needs_answer()
 
 
 def terminal_status(box, arguments: RunIdArguments) -> Result:
     run = _find_run(box, arguments.run_id)
     if run["status"] == "running":
-        box.runner.wait(run["id"], 5)  # Saves a second call when it is nearly done.
+        box.runner.wait(run["id"], WAIT_SECONDS)
         run = _find_run(box, arguments.run_id)
     return _summary(box, run, 500)
 
@@ -173,6 +182,8 @@ def _find_run(box, run_id: str) -> dict:
     run = box.runs.get(run_id) if re.fullmatch(r"run-[0-9a-f]{10}", run_id) else None
     if run is None or run["connection_id"] != box.connection_id:
         raise unknown_run()
+    if run["status"] in ("blocked", "document"):  # These are notes for the user, not runs.
+        raise unknown_run()
     if not box.commands.is_on(box.connection_id, run["folder_id"]):
         raise unknown_run()
     return run
@@ -189,34 +200,35 @@ def _summary(box, run: dict, max_tokens: int) -> Result:
     folder = box.runs.folder(run["id"])
     result = run["result"]
     data: dict = {"run_id": run["id"], "status": run["status"]}
-    for name in ("exit_code", "seconds"):
-        if result.get(name) is not None:
-            data[name] = result[name]
+    if result.get("exit_code"):  # "completed" already means 0.
+        data["exit_code"] = result["exit_code"]
+    if "seconds" in result:
+        data["seconds"] = round(result["seconds"])
     lines = read_lines(folder)
     if run["status"] == "running":
-        data["message"] = (
-            "Still running. Continue other work, then call terminal_status with this run_id."
-        )
-        data["output"] = last_lines(lines, 200)
+        data["seconds"] = round(time.time() - run["started"])
+        if lines:
+            data["last_line"] = last_lines(lines[-5:], 40)
         return Result(data)
-    data["log_lines"] = len(lines)
     tests = result.get("tests")
     if tests:
-        data["tests"] = tests
+        data["tests"] = {name: value for name, value in tests.items() if value}
+        if tests.get("slowest"):
+            data["tests"]["slowest"] = tests["slowest"][0]
         failures = read_failures(folder)
-        data["failures"] = [
-            {name: failure[name] for name in ("test_id", "location", "message")}
-            for failure in failures[:SHOWN_FAILURES]
-        ]
+        if failures:
+            data["failures"] = [
+                {name: failure[name] for name in ("test_id", "location", "message")}
+                for failure in failures[:SHOWN_FAILURES]
+            ]
         if len(failures) > SHOWN_FAILURES:
             data["note"] = f"Only the first {SHOWN_FAILURES} failures are shown."
         if tests["outcome"] in ("passed", "failed", "no_tests"):
             return Result(data, _full_size(run))
-        data["note"] = {
-            "incomplete": "The test run did not finish properly, so do not treat it as passed.",
-            "unknown": "ToolDock cannot count tests for this command. Judge by the exit code and output.",
-        }[tests["outcome"]]
+        data["note"] = "The test run did not finish properly, so do not treat it as passed."
     output = last_lines(lines, max_tokens)
+    if len(output) < sum(map(len, lines)):
+        data["log_lines"] = len(lines)  # There is more to read than this.
     if run["status"] != "completed":
         shown = set(output.split("\n"))
         problems = [item for item in problem_lines(lines) if item["text"] not in shown]
@@ -239,30 +251,31 @@ def _middle_cut(text: str, max_tokens: int) -> str:
 TERMINAL_TOOLS = (
     Tool(
         "terminal_run",
-        "Run a program in an allowed folder and get a short result. The user approves each new "
-        "command. Commands that take longer continue in the background.",
+        "Run a command in an allowed folder and get a short result. For pytest, Vitest, Jest and "
+        "Playwright you get exact counts and short failures. The first time, the user has to allow it.",
         RunArguments,
         terminal_run,
     ),
     Tool(
-        "terminal_run_tests",
-        "Run tests and get exact counts and short failures. Works with pytest, Vitest and Jest. "
-        "Give the usual test command.",
-        TestArguments,
-        terminal_run_tests,
+        "terminal_status",
+        "Wait up to 45 seconds for a run and get its result.",
+        RunIdArguments,
+        terminal_status,
+        read_only=True,
     ),
-    Tool("terminal_status", "Check a run and get its result.", RunIdArguments, terminal_status),
     Tool("terminal_stop", "Stop a run and everything it started.", RunIdArguments, terminal_stop),
     Tool(
         "terminal_get_errors",
         "Get the full error of one failed test.",
         ErrorArguments,
         terminal_get_errors,
+        read_only=True,
     ),
     Tool(
         "terminal_read_output",
         "Read or search the log of a run by line number.",
         OutputArguments,
         terminal_read_output,
+        read_only=True,
     ),
 )

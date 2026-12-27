@@ -4,6 +4,7 @@ import { Activity } from "./screens/Activity";
 import { Apps } from "./screens/Apps";
 import { Approvals } from "./screens/Approvals";
 import { Folders } from "./screens/Folders";
+import { Home } from "./screens/Home";
 import { Savings } from "./screens/Savings";
 import { Settings } from "./screens/Settings";
 import { Websites } from "./screens/Websites";
@@ -13,9 +14,12 @@ import { Button, Icon, type IconName, Notice } from "./ui";
 export interface ScreenProps {
   state: AppState;
   reload: () => Promise<void>;
+  /** Opens another screen. */
+  go: (screen: string) => void;
 }
 
 const SCREENS: { name: string; icon: IconName; view: (props: ScreenProps) => ReactNode }[] = [
+  { name: "Home", icon: "home", view: Home },
   { name: "AI apps", icon: "apps", view: Apps },
   { name: "Websites", icon: "website", view: Websites },
   { name: "Folders", icon: "folder", view: Folders },
@@ -28,7 +32,7 @@ const SCREENS: { name: string; icon: IconName; view: (props: ScreenProps) => Rea
 export default function App() {
   const [state, setState] = useState<AppState | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [current, setCurrent] = useState("AI apps");
+  const [current, setCurrent] = useState("Home");
   const [settingUp, setSettingUp] = useState(false);
 
   const reload = useCallback(async () => {
@@ -64,7 +68,7 @@ export default function App() {
     );
   }
   if (settingUp) {
-    return <Welcome state={state} reload={reload} onDone={() => setSettingUp(false)} />;
+    return <Welcome state={state} reload={reload} go={setCurrent} onDone={() => setSettingUp(false)} />;
   }
   const View = SCREENS.find((screen) => screen.name === current)!.view;
   const broken = state.apps.filter((app) => app.connected && app.problem).length;
@@ -90,7 +94,7 @@ export default function App() {
       </nav>
       <main>
         {problem && <EngineProblem text={problem} reload={reload} />}
-        <View key={current} state={state} reload={reload} />
+        <View key={current} state={state} reload={reload} go={setCurrent} />
       </main>
     </div>
   );

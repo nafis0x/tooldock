@@ -68,8 +68,28 @@ def test_tool_list_is_small_and_clear(client):
         return (await session.list_tools()).tools
 
     listed = talk(client.connection_id, work)
-    assert len(listed) == 11
-    assert sum(len(t.description) + len(json.dumps(t.inputSchema)) for t in listed) < 8000
+    assert len(listed) == 10
+    assert sum(len(t.description) + len(json.dumps(t.inputSchema)) for t in listed) < 5000
+
+
+def test_only_harmless_tools_are_marked_as_read_only(client):
+    async def work(session):
+        return (await session.list_tools()).tools
+
+    marked = {
+        t.name
+        for t in talk(client.connection_id, work)
+        if t.annotations and t.annotations.readOnlyHint
+    }
+    assert marked == {
+        "workspace_list",
+        "document_outline",
+        "document_search",
+        "document_read_section",
+        "terminal_status",
+        "terminal_get_errors",
+        "terminal_read_output",
+    }
 
 
 def test_many_requests_at_once(client, docs):
@@ -126,7 +146,7 @@ def test_files_in_the_open_project_cannot_replace_tooldock(client, tmp_path):
     async def work(session):
         return len((await session.list_tools()).tools)
 
-    assert talk(client.connection_id, work, cwd=project) == 11
+    assert talk(client.connection_id, work, cwd=project) == 10
 
 
 def start(connection_id: str) -> subprocess.Popen:
@@ -165,23 +185,34 @@ def repeat_pages(content: bytes, times: int) -> bytes:
     return buffer.getvalue()
 
 
-def helpers_running(marker: str) -> bool:
+def processes() -> dict[int, tuple[int, str]]:
+    """Return the parent and the command line of every process that could belong to a test."""
     if sys.platform == "win32":
         command = (
             "Get-CimInstance Win32_Process -Filter \"Name like 'python%'\" | "
-            'ForEach-Object { "$($_.ParentProcessId) $($_.CommandLine)" }'
+            'ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.CommandLine)" }'
         )
-        listing = subprocess.run(
-            ["powershell", "-NoProfile", "-Command", command],
-            check=False,
-            capture_output=True,
-            text=True,
-        )
+        arguments = ["powershell", "-NoProfile", "-Command", command]
     else:
-        listing = subprocess.run(
-            ["ps", "-eo", "ppid,args"], check=False, capture_output=True, text=True
-        )
-    return any(marker in line and "convert-worker" in line for line in listing.stdout.splitlines())
+        arguments = ["ps", "-eo", "pid,ppid,args"]
+    listing = subprocess.run(arguments, check=False, capture_output=True, text=True).stdout
+    rows = [line.split(maxsplit=2) for line in listing.splitlines()]
+    return {
+        int(row[0]): (int(row[1]), row[2]) for row in rows if len(row) == 3 and row[0].isdigit()
+    }
+
+
+def helpers_of(process: subprocess.Popen) -> set[int]:
+    """Return the document helpers of one ToolDock. Other tests may use their own."""
+    running, family = processes(), {process.pid}
+    while more := {pid for pid, (parent, _) in running.items() if parent in family} - family:
+        family |= more
+    return {pid for pid in family if "convert-worker" in running.get(pid, (0, ""))[1]}
+
+
+def still_running(helpers: set[int]) -> bool:
+    running = processes()
+    return any("convert-worker" in running.get(pid, (0, ""))[1] for pid in helpers)
 
 
 def test_starts_quickly(client):
@@ -203,9 +234,9 @@ def test_nothing_is_left_running(client, docs, ending):
     call = {"name": "document_outline", "arguments": arguments}
     send(process, {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": call})
     deadline = time.monotonic() + 20
-    while not helpers_running("tooldock") and time.monotonic() < deadline:
+    while not (helpers := helpers_of(process)) and time.monotonic() < deadline:
         time.sleep(0.2)
-    assert helpers_running("tooldock"), "the conversion never started"
+    assert helpers, "the conversion never started"
     if ending == "client closes":
         process.stdin.close()
         assert process.wait(10) == 0
@@ -213,9 +244,9 @@ def test_nothing_is_left_running(client, docs, ending):
         process.kill()
         process.wait(10)
     deadline = time.monotonic() + 15
-    while helpers_running("tooldock") and time.monotonic() < deadline:
+    while still_running(helpers) and time.monotonic() < deadline:
         time.sleep(0.5)
-    assert not helpers_running("tooldock")
+    assert not still_running(helpers)
 
 
 @pytest.mark.parametrize("ending", ["client closes", "client crashes"])
@@ -230,9 +261,6 @@ def test_commands_stop_with_the_client(client, docs, ending):
         "command": [sys.executable, "-c", code],
         "background": True,
     }
-    client.call("terminal_run", **arguments)
-    for waiting in client.manager.commands.waiting():
-        client.manager.commands.answer(waiting.id, "once")
     process = start(client.connection_id)
     call = {"name": "terminal_run", "arguments": arguments}
     send(process, {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": call})

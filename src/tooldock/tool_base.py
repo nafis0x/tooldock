@@ -31,19 +31,31 @@ class Tool:
     description: str
     arguments: type[Arguments]
     run: Callable
+    read_only: bool = False  # AI apps may run these without asking the user or a second AI.
 
     def schema(self) -> dict:
-        """Describe the inputs, leaving out titles to save tokens."""
-        return _without_titles(self.arguments.model_json_schema())
+        """Describe the inputs in few tokens. ToolDock checks the limits itself."""
+        schema = _shorten(self.arguments.model_json_schema())
+        schema.pop("additionalProperties", None)
+        return schema
 
 
-def _without_titles(schema):
-    if isinstance(schema, dict):
-        return {
-            key: _without_titles(value)
-            for key, value in schema.items()
-            if not (key == "title" and isinstance(value, str))
-        }
+LEFT_OUT = {"minLength", "maxLength", "minItems", "maxItems", "minimum", "maximum"}
+
+
+def _shorten(schema):
     if isinstance(schema, list):
-        return [_without_titles(item) for item in schema]
-    return schema
+        return [_shorten(item) for item in schema]
+    if not isinstance(schema, dict):
+        return schema
+    options = schema.get("anyOf", [])
+    if {"type": "null"} in options and len(options) == 2:  # An input that may be left out.
+        schema = {**next(item for item in options if item != {"type": "null"}), **schema}
+        del schema["anyOf"]
+    return {
+        key: _shorten(value)
+        for key, value in schema.items()
+        if key not in LEFT_OUT
+        and not (key == "title" and isinstance(value, str))
+        and not (key == "default" and not value)
+    }

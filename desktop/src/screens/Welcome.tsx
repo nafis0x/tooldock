@@ -1,17 +1,18 @@
 import { useState } from "react";
 import type { ScreenProps } from "../App";
 import { type ConnectResult, engine, pickFolder } from "../engine";
-import { Button, Confirm, CopyButton, Icon, Notice, useWork } from "../ui";
+import { Button, Confirm, CopyButton, Icon, list, Notice, useWork } from "../ui";
 
 const FIRST_QUESTION = "What documents can you see in ToolDock?";
 
 export function Welcome({ state, reload, onDone }: ScreenProps & { onDone: () => void }) {
   const found = state.apps.filter((app) => app.installed);
-  const [chosen, setChosen] = useState<string[]>(found.map((app) => app.name));
+  const [chosen, setChosen] = useState<string[]>([]);
   const [folder, setFolder] = useState<string | null>(null);
   const [asksBroad, setAsksBroad] = useState(false);
   const [results, setResults] = useState<Record<string, ConnectResult> | null>(null);
   const { run, message } = useWork(reload);
+  const names = list(found.filter((app) => chosen.includes(app.name)).map((app) => app.title));
 
   async function connect(broadIsFine: boolean) {
     await run(async () => {
@@ -33,9 +34,10 @@ export function Welcome({ state, reload, onDone }: ScreenProps & { onDone: () =>
         <p className="wordmark">ToolDock</p>
         <p className="promise">Let your AI search big documents and run commands, without reading everything.</p>
         <ul>
-          <li><Icon name="folder" /> AI apps see only the folders you choose.</li>
-          <li><Icon name="approve" /> Every new command waits for your answer.</li>
-          <li><Icon name="good" /> Your documents are never changed.</li>
+          <li><Icon name="folder" /> With ToolDock, AI apps can read only the folders you choose.</li>
+          <li><Icon name="approve" /> ToolDock asks you before an app runs commands in a folder.</li>
+          <li><Icon name="good" /> ToolDock never changes your documents.</li>
+          <li><Icon name="warning" /> Some AI apps can also open files and run commands without ToolDock.</li>
         </ul>
       </aside>
       <main>
@@ -45,7 +47,7 @@ export function Welcome({ state, reload, onDone }: ScreenProps & { onDone: () =>
           <form onSubmit={(event) => event.preventDefault()}>
             <h1>Set up ToolDock</h1>
             <fieldset>
-              <legend>Which AI apps should use it?</legend>
+              <legend>Which AI apps should use ToolDock?</legend>
               {found.length === 0 && (
                 <p>No supported app was found. Install {state.apps.map((app) => app.title).join(", ")}, then open ToolDock again.</p>
               )}
@@ -73,12 +75,21 @@ export function Welcome({ state, reload, onDone }: ScreenProps & { onDone: () =>
                 <p><strong>{folder}</strong> includes everything on that drive or in your home folder. AI apps could read any document there. Known secret folders stay blocked.</p>
               </Confirm>
             ) : (
+              <>
+              {chosen.length > 0 && (
+                <p role="status">
+                  {folder
+                    ? <><strong>{names}</strong> will be able to read <span className="path">{folder}</span>.</>
+                    : <><strong>{names}</strong> will be connected, but cannot read any folder yet.</>}
+                </p>
+              )}
               <div className="actions">
                 <Button kind="primary" disabled={!chosen.length} work={() => connect(false)}>
                   {folder ? "Connect and allow folder" : "Connect without a folder"}
                 </Button>
                 <Button onClick={onDone}>Skip setup</Button>
               </div>
+              </>
             )}
           </form>
         )}
@@ -93,7 +104,7 @@ function Finished({ results, state, folder, onDone }: { results: Record<string, 
   const worked = entries.filter(([, result]) => result.status === "connected");
   return (
     <div className="finished">
-      <h1>{worked.length ? "Connected. Now try it" : "Almost there"}</h1>
+      <h1>{worked.length ? "Added. One more step" : "Almost there"}</h1>
       {entries.map(([name, result]) => (
         <Notice key={name} kind={result.status === "connected" ? "good" : "warning"}>
           <strong>{title(name)}</strong>

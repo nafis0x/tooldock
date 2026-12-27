@@ -7,7 +7,7 @@ def every_page(client, workspace, **options) -> list[str]:
     paths, after = [], ""
     while True:
         page = client.data("workspace_list", workspace_id=workspace, after=after, **options)
-        paths += [file["path"] for file in page["files"]]
+        paths += page["files"]
         if "next" not in page:
             return paths
         after = page["next"]
@@ -20,6 +20,15 @@ def test_shows_documents_and_skips_dependencies(client, docs):
     workspace = client.allow(docs)
     assert every_page(client, workspace) == ["a.pdf", "sub/c.DOCX"]
     assert every_page(client, workspace, all_files=True) == ["a.pdf", "b.exe", "sub/c.DOCX"]
+
+
+def test_hidden_folders_are_shown_only_when_named(client, docs):
+    (docs / ".notes" / "deep").mkdir(parents=True)
+    (docs / ".notes" / "deep" / "old copy.md").write_text("x")
+    (docs / ".visible.md").write_text("x")
+    workspace = client.allow(docs)
+    assert every_page(client, workspace) == [".visible.md"]
+    assert every_page(client, workspace, folder=".notes") == [".notes/deep/old copy.md"]
 
 
 def test_pages_have_no_gaps_or_repeats(client, docs):
@@ -59,7 +68,7 @@ def test_large_folder_is_quick(client, docs):
     workspace = client.allow(docs)
     started = time.monotonic()
     page = client.data("workspace_list", workspace_id=workspace)
-    assert len(page["files"]) == 100 and time.monotonic() - started < 2
+    assert len(page["files"]) == 50 and time.monotonic() - started < 2
     assert len(every_page(client, workspace, limit=500)) == 10_000
 
 

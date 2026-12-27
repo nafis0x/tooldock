@@ -69,13 +69,13 @@ def _parser() -> argparse.ArgumentParser:
     revoke.add_argument("folder")
     revoke.add_argument("--client", choices=names, help="only this app")
     for name, run, help_text in (
-        ("allow-commands", _allow_commands, "Let AI apps ask to run commands in an allowed folder"),
-        ("stop-commands", _stop_commands, "Stop commands in a folder and forget its approvals"),
+        ("allow-commands", _allow_commands, "Let AI apps run commands in an allowed folder"),
+        ("stop-commands", _stop_commands, "Stop commands in a folder"),
     ):
         command = add(name, run, help_text)
         command.add_argument("folder")
         command.add_argument("--client", choices=names, help="only this app")
-    approve = add("approve", _approve, "Review commands that AI apps want to run")
+    approve = add("approve", _approve, "Answer AI apps that want to run commands")
     approve.add_argument("--watch", action="store_true", help="stay open and ask when one arrives")
     runs = add("runs", _runs, "Show recent commands and their logs")
     runs.add_argument("run_id", nargs="?", help="show the full log of this run")
@@ -197,16 +197,20 @@ def _revoke(options) -> int:
 
 def _allow_commands(options) -> int:
     from tooldock.connect.apps import COMMAND_LINE, TITLES
+    from tooldock.connect.setup import yes
+    from tooldock.permissions.commands import WARNING
 
+    _only_a_person()
+    print(f"AI apps will run commands in {options.folder} without asking.\n{WARNING}")
+    if not yes("Allow it?"):
+        print("Nothing was changed.")
+        return 1
     changed = _manager().allow_commands(options.folder, options.client)
     if not changed:
         print("That folder is not allowed yet. Run: tooldock allow FOLDER")
         return 1
     readers = [TITLES[app] for app in changed if app != COMMAND_LINE]
-    print("Commands can now be requested" + (f" by: {', '.join(readers)}" if readers else "."))
-    print(
-        "Nothing runs until you approve it. Keep this open while you work: tooldock approve --watch"
-    )
+    print("Commands are on" + (f" for: {', '.join(readers)}" if readers else "."))
     return 0
 
 
@@ -214,17 +218,21 @@ def _stop_commands(options) -> int:
     if not _manager().stop_commands(options.folder, options.client):
         print("Commands were not on for that folder. See: tooldock status")
         return 1
-    print("Commands are off, and their approvals and logs were deleted.")
+    print("Commands are off.")
     return 0
+
+
+def _only_a_person() -> None:
+    """An AI must not be able to give itself a permission by running a command."""
+    if not person_is_typing():
+        raise ToolDockError(INVALID_INPUT, "Run this yourself in a terminal window.")
 
 
 def _approve(options) -> int:
     from tooldock.connect.apps import TITLES
     from tooldock.terminal.review import review
 
-    if not person_is_typing():
-        # An AI must not be able to answer for the user by running this command.
-        raise ToolDockError(INVALID_INPUT, "Run this yourself in a terminal window.")
+    _only_a_person()
     return review(_manager().commands, TITLES, keep_watching=options.watch)
 
 
@@ -252,7 +260,6 @@ def _runs(options) -> int:
 
 def _status(options) -> int:
     from tooldock.connect.apps import COMMAND_LINE, TITLES
-    from tooldock.terminal.review import command_text
     from tooldock.tools import ToolBox
 
     manager = _manager()
@@ -265,15 +272,10 @@ def _status(options) -> int:
         for folder in folders:
             notes = [] if folder.path.is_dir() else ["not reachable now"]
             if manager.commands.is_on(row["id"], folder.id):
-                notes.append("commands with your approval")
+                notes.append("can run commands")
             print(f"  {folder.path}" + (f"  ({', '.join(notes)})" if notes else ""))
         if not folders:
             print("  No folders. Run: tooldock allow FOLDER")
-    always = manager.commands.always()
-    if always:
-        print("Always approved:")
-        for item in always:
-            print(f"  {command_text(item.request.command)}  in {item.folder}")
     print(f"Exports are saved in: {ToolBox(manager.database, '').export_folder()}")
     return 0
 

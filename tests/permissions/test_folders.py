@@ -107,7 +107,7 @@ def test_linked_folder_outside_is_refused(client, docs, tmp_path):
     workspace = client.allow(docs)
     assert refused(client, workspace, "link/secret.txt")
     assert client.error("workspace_list", workspace_id=workspace, folder="link") == MISSING
-    assert client.data("workspace_list", workspace_id=workspace)["files"] == []
+    assert client.data("workspace_list", workspace_id=workspace)["files"] == {}
 
 
 def test_linked_folder_inside_works(client, docs):
@@ -122,7 +122,7 @@ def test_linked_file_outside_is_refused(client, docs, tmp_path):
     link_file(docs / "link.txt", tmp_path / "secret.txt")
     workspace = client.allow(docs)
     assert refused(client, workspace, "link.txt")
-    assert client.data("workspace_list", workspace_id=workspace)["files"] == []
+    assert client.data("workspace_list", workspace_id=workspace)["files"] == {}
 
 
 def test_folder_replaced_by_a_link_is_refused(client, docs, tmp_path):
@@ -174,7 +174,7 @@ def test_secret_places_are_refused_and_hidden(client, docs, path):
     workspace = client.allow(docs)
     assert refused(client, workspace, path)
     listed = client.data("workspace_list", workspace_id=workspace, all_files=True)["files"]
-    assert listed == []
+    assert listed == {}
 
 
 def test_own_data_and_secret_folders_cannot_be_allowed(client, private_home):
@@ -189,7 +189,7 @@ def test_own_data_and_secret_folders_cannot_be_allowed(client, private_home):
 def test_names_in_any_language(client, docs, name):
     (docs / name).write_bytes(b"ok")
     workspace = client.allow(docs)
-    listed = client.data("workspace_list", workspace_id=workspace)["files"][0]["path"]
+    (listed,) = client.data("workspace_list", workspace_id=workspace)["files"]
     assert read(client, workspace, listed).data == b"ok"
 
 
@@ -201,9 +201,9 @@ def test_very_long_paths(client, docs):
     with open(os.path.join(full, "deep.txt"), "wb") as file:
         file.write(b"deep")
     workspace = client.allow(docs)
-    listed = client.data("workspace_list", workspace_id=workspace)["files"]
-    assert len(str(folder)) > 260 and len(listed) == 1
-    assert read(client, workspace, listed[0]["path"]).data == b"deep"
+    (listed,) = client.data("workspace_list", workspace_id=workspace)["files"]
+    assert len(str(folder)) > 260
+    assert read(client, workspace, listed).data == b"deep"
     shutil.rmtree(f"\\\\?\\{docs}" if sys.platform == "win32" else docs)
 
 

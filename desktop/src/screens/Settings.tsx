@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { ScreenProps } from "../App";
-import { type Check, engine, pickFolder } from "../engine";
+import { type AppState, type Check, engine, OWN_PRICE, pickFolder } from "../engine";
+import { money } from "../format";
 import { Button, Confirm, Notice, Screen, Switch, useWork } from "../ui";
 
 export function Settings({ state, reload }: ScreenProps) {
@@ -39,6 +40,7 @@ export function Settings({ state, reload }: ScreenProps) {
             if (folder) await engine.setExportFolder(folder);
           })}>Change</Button>
         </li>
+        <li><PriceChoice state={state} save={(model, dollars) => run(() => engine.setPrice(model, dollars))} /></li>
         <li>
           <div className="row">
             <div>
@@ -57,6 +59,34 @@ export function Settings({ state, reload }: ScreenProps) {
         </li>
       </ul>
     </Screen>
+  );
+}
+
+/** ToolDock cannot see which AI model is used, so the user chooses the price for the estimate. */
+function PriceChoice({ state, save }: { state: AppState; save: (model: string, dollars?: number) => Promise<boolean> }) {
+  const [model, setModel] = useState(state.price.model);
+  const [dollars, setDollars] = useState(String(state.price.dollars));
+  return (
+    <form onSubmit={(event) => { event.preventDefault(); void save(OWN_PRICE, Number(dollars)); }}>
+      <h2>Money saved</h2>
+      <p className="soft">Choose the AI model you use most. ToolDock uses its price to work out the money you saved.</p>
+      <div className="picked">
+        <select aria-label="AI model" value={model} onChange={(event) => {
+          setModel(event.target.value);
+          if (event.target.value !== OWN_PRICE) void save(event.target.value);
+        }}>
+          {Object.entries(state.models).map(([name, price]) => <option key={name} value={name}>{name} ({money(price)})</option>)}
+          <option value={OWN_PRICE}>{OWN_PRICE}</option>
+        </select>
+        {model === OWN_PRICE && (
+          <>
+            <label>$ <input type="number" min="0.01" max="1000" step="0.01" required value={dollars} onChange={(event) => setDollars(event.target.value)} /></label>
+            <Button type="submit">Save</Button>
+          </>
+        )}
+        <span className="soft">for 1 million tokens</span>
+      </div>
+    </form>
   );
 }
 

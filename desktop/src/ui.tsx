@@ -3,6 +3,8 @@ import { type ButtonHTMLAttributes, type ReactNode, useId, useState } from "reac
 import { EngineError } from "./engine";
 
 const PATHS = {
+  home: "M4 11l8-7 8 7v9h-5v-6H9v6H4z",
+  document: "M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6",
   apps: "M4 5h7v6H4zM13 13h7v6h-7zM11 8h5v5M8 11v5h5",
   folder: "M3 7a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z",
   website: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM4 12h16M12 4c-5 5-5 11 0 16M12 4c5 5 5 11 0 16",
@@ -87,6 +89,17 @@ export function Screen({ title, intro, actions, children }: { title: string; int
       </header>
       {children}
     </section>
+  );
+}
+
+/** Buttons that switch between a few views. */
+export function Segments<T extends string>({ label, options, value, onChange }: { label: string; options: readonly (readonly [T, string])[]; value: T; onChange: (value: T) => void }) {
+  return (
+    <div className="segments" role="group" aria-label={label}>
+      {options.map(([name, text]) => (
+        <button key={name} type="button" aria-pressed={name === value} onClick={() => onChange(name)}>{text}</button>
+      ))}
+    </div>
   );
 }
 

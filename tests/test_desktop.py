@@ -85,29 +85,88 @@ def test_access_switches(window, docs, client, other_client):
     assert window.data("revoke", folder=str(docs))["apps"] == ["gemini-cli"]
 
 
-def test_answering_once_is_enough(window, client, docs):
+def test_one_yes_in_the_window_is_enough(window, client, docs):
     workspace = client.allow(docs)
-    client.manager.allow_commands(docs)
     command = [sys.executable, "-c", "print('ran')"]
-    client.call("terminal_run", workspace_id=workspace, command=command)
-    waiting = window.data("state")["waiting"]
-    assert (
-        len(waiting) == 1
-        and waiting[0]["app"] == "Claude Code"
-        and waiting[0]["program"] == sys.executable
-    )
-    assert window.data("answer", request_id=waiting[0]["id"], answer="always") == {"saved": True}
-    assert window.data("answer", request_id=waiting[0]["id"], answer="deny") == {"saved": False}
+    client.error("terminal_run", workspace_id=workspace, command=command)
+    (question,) = window.data("state")["waiting"]
+    assert question["app"] == "Claude Code" and question["folder"] == str(docs)
+    assert "print('ran')" in question["command"]
+    assert window.data("answer", request_id=question["id"], allow=True) == {"saved": True}
+    assert window.data("answer", request_id=question["id"], allow=False) == {"saved": False}
+    assert window.data("state")["folders"][0]["runners"] == ["claude-code"]
     run = client.data("terminal_run", workspace_id=workspace, command=command)
     assert run["output"] == "ran"
     shown = window.data("recent_runs")["runs"][0]
     assert (shown["id"], shown["status"], shown["exit_code"]) == (run["run_id"], "completed", 0)
+    assert shown["seconds"] is not None and shown["sent_tokens"] > 0 and shown["full_tokens"] > 0
     assert window.data("run_log", run_id=run["run_id"], first_line=-500)["lines"] == ["ran"]
-    window.data("forget", request_id=window.data("state")["always"][0]["id"])
-    again = client.error("terminal_run", workspace_id=workspace, command=command)
-    assert again["code"] == "APPROVAL_REQUIRED"
     assert window.data("delete_run", run_id=run["run_id"]) == {"deleted": 1}
     assert not window.ask("run_log", run_id=run["run_id"])["ok"]
+
+
+def test_no_in_the_window_and_the_switch_in_folders(window, client, docs):
+    workspace = client.allow(docs)
+    command = [sys.executable, "-V"]
+    client.error("terminal_run", workspace_id=workspace, command=command)
+    question = window.data("state")["waiting"][0]
+    window.data("answer", request_id=question["id"], allow=False)
+    error = client.error("terminal_run", workspace_id=workspace, command=command)
+    assert error["code"] == "APPROVAL_DENIED"
+    (blocked,) = window.data("recent_runs")["runs"]
+    assert blocked["status"] == "blocked" and blocked["app"] == "Claude Code"
+    window.data("set_access", folder=str(docs), app="claude-code", reading=True, commands=True)
+    assert client.call("terminal_run", workspace_id=workspace, command=command)["ok"]
+
+
+def test_allowing_reading_does_not_answer_the_question_about_commands(window, client, docs):
+    client.manager.prepare_connection("claude-code")
+    window.data("set_access", folder=str(docs), app="claude-code", reading=True, commands=False)
+    workspace = client.data("workspace_list")["workspaces"][0]["workspace_id"]
+    error = client.error("terminal_run", workspace_id=workspace, command=[sys.executable, "-V"])
+    assert error["code"] == "APPROVAL_REQUIRED" and window.data("state")["waiting"]
+
+
+def test_added_is_not_the_same_as_opened(window, client, docs):
+    def app():
+        return next(app for app in window.data("state")["apps"] if app["name"] == "claude-code")
+
+    assert app()["connected"] and not app()["opened"] and app()["last_used"] is None
+    client.box.tools_were_listed()  # The app opened ToolDock, but no AI used it.
+    assert app()["opened"] and app()["last_used"] is None and app()["month"] is None
+    client.data("workspace_list")
+    assert app()["last_used"] and app()["month"]["calls"] == 1
+
+
+def test_document_use_is_shown_without_the_name(window, client, docs):
+    (docs / "merger-plan.txt").write_text("codename bluebird " * 500)
+    workspace = client.allow(docs)
+    client.data("document_search", workspace_id=workspace, path="merger-plan.txt", query="bluebird")
+    (shown,) = window.data("recent_runs")["runs"]
+    assert shown["status"] == "document" and shown["command"] == "Searched a document"
+    assert shown["full_tokens"] > shown["sent_tokens"] > 0
+    assert "merger" not in json.dumps(window.data("recent_runs"))
+
+
+def test_price(window, manager):
+    manager.database.add_usage("2026-12-01", "vscode", "x", 1, 0, 1_000_000)
+
+    def dollars():
+        return window.data("usage", period="month", when="2026-12")["saved_dollars"]
+
+    models = window.data("state")["models"]
+    assert dollars() == models[window.data("state")["price"]["model"]] > 0
+    window.data("set_price", model="Claude Opus 5.6")
+    assert dollars() == models["Claude Opus 5.6"]
+    window.data("set_price", model="My own price", dollars=1.5)
+    assert dollars() == 1.5 and window.data("state")["price"]["model"] == "My own price"
+    for wrong in (
+        {"model": "x"},
+        {"model": "My own price"},
+        {"model": "My own price", "dollars": -1.0},
+    ):
+        assert not window.ask("set_price", **wrong)["ok"]
+    assert dollars() == 1.5
 
 
 def test_stop_a_run_from_the_window(window, client, docs):
@@ -117,8 +176,6 @@ def test_stop_a_run_from_the_window(window, client, docs):
         "workspace_id": workspace,
         "command": [sys.executable, "-c", "import time; time.sleep(60)"],
     }
-    client.call("terminal_run", **arguments, background=True)
-    window.data("answer", request_id=window.data("state")["waiting"][0]["id"], answer="once")
     run = client.data("terminal_run", **arguments, background=True)
     assert window.data("delete_run", run_id=run["run_id"]) == {"deleted": 0}
     window.data("stop_run", run_id=run["run_id"])
@@ -137,7 +194,7 @@ def test_usage_bars(window, manager):
     manager.database.add_usage("2026-11-03", "vscode", "x", 1, 5, 50)
     month = window.data("usage", period="month", when="2026-12")
     assert month["bars"] == {
-        "2026-12-01": {"sent": 10, "full": 100, "calls": 2}, "2026-12-03": {"sent": 30, "full": 20, "calls": 1},
+        "2026-12-01": {"sent": 10, "full": 100}, "2026-12-03": {"sent": 30, "full": 20},
     }  # fmt: skip
     assert month["saved_tokens"] == 80 and month["apps"][0]["title"] == "VS Code"
     assert list(window.data("usage", period="year", when="2026")["bars"]) == ["2026-11", "2026-12"]
@@ -155,8 +212,8 @@ def test_usage_bars(window, manager):
         '{"id": 7, "action": "_run"}',
         '{"id": 7, "action": "__class__"}',
         '{"id": 7, "action": "state", "arguments": {"x": 1}}',
-        '{"id": 7, "action": "answer", "arguments": {"request_id": "1", "answer": "once"}}',
-        '{"id": 7, "action": "answer", "arguments": {"request_id": 1, "answer": "yes"}}',
+        '{"id": 7, "action": "answer", "arguments": {"request_id": "1", "allow": true}}',
+        '{"id": 7, "action": "answer", "arguments": {"request_id": 1, "allow": "yes"}}',
         '{"id": 7, "action": ["state"]}',
         '{"id": 7, "action": "disconnect", "arguments": {"app": "../x"}}',
     ],

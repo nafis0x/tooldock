@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import type { ScreenProps } from "../App";
 import { engine, type Period, type Usage } from "../engine";
-import { Button, Icon, Notice, Screen } from "../ui";
+import { cost, localDate, number } from "../format";
+import { Button, Icon, Notice, Screen, Segments } from "../ui";
 
-const PERIODS: Period[] = ["day", "month", "year"];
+const PERIODS = [["day", "Day"], ["month", "Month"], ["year", "Year"]] as const;
 
 export function Savings({ state }: ScreenProps) {
   const [period, setPeriod] = useState<Period>("month");
@@ -21,13 +22,7 @@ export function Savings({ state }: ScreenProps) {
   return (
     <Screen title="Savings" intro="How much text your AI apps did not have to read.">
       <div className="toolbar">
-        <div className="segments" role="group" aria-label="Period">
-          {PERIODS.map((name) => (
-            <button key={name} type="button" aria-pressed={name === period} onClick={() => setPeriod(name)}>
-              {name[0].toUpperCase() + name.slice(1)}
-            </button>
-          ))}
-        </div>
+        <Segments label="Period" options={PERIODS} value={period} onChange={setPeriod} />
         <Button icon="back" aria-label={`Previous ${period}`} onClick={() => setDate(move(date, period, -1))} />
         <strong className="period" aria-live="polite">{periodName(date, period)}</strong>
         <Button icon="next" aria-label={`Next ${period}`} disabled={isNow} onClick={() => setDate(move(date, period, 1))} />
@@ -39,19 +34,21 @@ export function Savings({ state }: ScreenProps) {
       {usage && usage.apps.length > 0 && (
         <>
           <p className="headline">{headline(usage)}</p>
+          <Parts usage={usage} />
           {period !== "day" && <Chart usage={usage} period={period} when={when} />}
           <table className="numbers">
             <caption>By AI app</caption>
-            <thead><tr><th scope="col">AI app</th><th scope="col">Requests</th><th scope="col">Full size</th><th scope="col">Sent to AI</th></tr></thead>
+            <thead><tr><th scope="col">AI app</th><th scope="col">Requests</th><th scope="col">Full size</th><th scope="col">Sent to AI</th><th scope="col">Saved</th></tr></thead>
             <tbody>
               {usage.apps.map((app) => (
-                <tr key={app.title}><th scope="row">{app.title}</th><td>{number(app.calls)}</td><td>{number(app.full_tokens)}</td><td>{number(app.sent_tokens)}</td></tr>
+                <tr key={app.title}><th scope="row">{app.title}</th><td>{number(app.calls)}</td><td>{number(app.full_tokens)}</td><td>{number(app.sent_tokens)}</td><td>{number(app.full_tokens - app.sent_tokens)}</td></tr>
               ))}
             </tbody>
           </table>
           <p className="fine">
             These are estimates in tokens, the units AI apps count. They compare what ToolDock sent with reading every opened document and command log in full.
-            An AI that already reads selectively would save less. Your messages and the AI's replies are not included.
+            An AI that already reads only parts would save less. "Cost of using ToolDock" is the text that tells the AI what ToolDock can do, and lists of files.
+            Money uses the API price of {usage.price.model}. Your messages and the AI's replies are not included.
           </p>
         </>
       )}
@@ -59,9 +56,29 @@ export function Savings({ state }: ScreenProps) {
   );
 }
 
+/** Where the savings come from, and what ToolDock itself costs. */
+function Parts({ usage }: { usage: Usage }) {
+  const { documents, commands, other_tokens: other, price } = usage;
+  const row = (name: string, full: number, sent: number) => (
+    <tr key={name}><th scope="row">{name}</th><td>{full ? number(full) : "–"}</td><td>{number(sent)}</td><td>{number(full - sent)}</td><td>{cost(full - sent, price)}</td></tr>
+  );
+  return (
+    <table className="numbers">
+      <caption>What saved tokens</caption>
+      <thead><tr><th scope="col">Part</th><th scope="col">Full size</th><th scope="col">Sent to AI</th><th scope="col">Saved</th><th scope="col">Money</th></tr></thead>
+      <tbody>
+        {row("Documents", documents.full_tokens, documents.sent_tokens)}
+        {row("Commands and tests", commands.full_tokens, commands.sent_tokens)}
+        {row("Cost of using ToolDock", 0, other)}
+      </tbody>
+      <tfoot>{row("Total", usage.full_tokens, usage.sent_tokens)}</tfoot>
+    </table>
+  );
+}
+
 function headline(usage: Usage): string {
   const amount = number(Math.abs(usage.saved_tokens));
-  if (usage.saved_tokens < 0) return `ToolDock sent about ${amount} more tokens than reading everything would have.`;
+  if (usage.saved_tokens < 0) return `ToolDock used about ${amount} more tokens than it saved.`;
   return `About ${amount} tokens saved${usage.saved_percent === null ? "" : `, ${usage.saved_percent}% less to read`}.`;
 }
 
@@ -149,10 +166,6 @@ function niceTop(value: number): number {
   return [1, 2, 4, 5, 10].map((n) => n * size).find((n) => n >= value)!;
 }
 
-function localDate(date: Date): string {
-  return date.toLocaleDateString("sv"); // Year-month-day in local time.
-}
-
 function move(date: Date, period: Period, by: number): Date {
   const next = new Date(date);
   if (period === "day") next.setDate(next.getDate() + by);
@@ -178,5 +191,4 @@ function barName(key: string, period: Period): string {
   return date.toLocaleDateString("en", period === "year" ? { month: "long" } : { day: "numeric", month: "long" });
 }
 
-const number = (value: number) => value.toLocaleString("en");
 const short = (value: number) => new Intl.NumberFormat("en", { notation: "compact" }).format(value);

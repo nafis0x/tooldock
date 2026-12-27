@@ -114,14 +114,12 @@ class Manager:
             raise ToolDockError(INVALID_INPUT, "This website is not connected.")
 
     def allow_commands(self, folder: str | Path, app_name: str | None = None) -> list[str]:
-        """Let apps that can read a folder ask to run commands there."""
+        """Let apps that can read a folder run any command there."""
         return self._change_commands(folder, app_name, self.commands.turn_on)
 
     def stop_commands(self, folder: str | Path, app_name: str | None = None) -> list[str]:
-        """Stop commands in a folder, and delete its approvals and logs."""
-        changed = self._change_commands(folder, app_name, self.commands.turn_off)
-        RunStore(self.database).delete()
-        return changed
+        """Stop commands in a folder. The logs stay visible to the user, but not to the apps."""
+        return self._change_commands(folder, app_name, self.commands.turn_off)
 
     def _change_commands(self, folder: str | Path, app_name: str | None, change) -> list[str]:
         changed = []

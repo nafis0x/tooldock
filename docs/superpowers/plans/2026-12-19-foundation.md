@@ -435,11 +435,11 @@ Files: `documents/`, `storage/cache.py` and `system/processes.py`.
 
 Files: `terminal/` and `permissions/commands.py`.
 
-**How it works**
-1. The user turns commands on for a folder with `tooldock allow-commands FOLDER`.
-2. The AI requests a command. A new one returns APPROVAL_REQUIRED and does not start.
-3. The user runs `tooldock approve`, or keeps `tooldock approve --watch` open, sees the exact command and folder, then chooses once, always or deny.
-4. The AI repeats the request and the command starts.
+**How it works** (changed in v0.5, see [known issues](../../issues.md))
+1. The AI requests a command. The first time in a folder, ToolDock asks the user and waits up to 45 seconds.
+2. The user clicks Allow in the desktop app, or runs `tooldock approve`. The command starts right away.
+3. Later commands of this AI app in this folder start without asking.
+4. After a no, commands stay off until the user turns them on.
 5. Short commands return a result. After 45 seconds the call returns a run ID and the command continues.
 6. The AI checks the run ID and requests more of the log only when needed.
 
@@ -464,10 +464,11 @@ ToolDock's six command tools add about 830 tokens of instructions once per sessi
 
 | Edge case | Expected |
 |---|---|
-| Folder allowed but commands not enabled | ACCESS_DENIED |
-| Approved `npm test`, requested `npm test -- --fix` | New approval |
-| Approval denied, expired after 10 minutes or used once already | Does not start |
-| AI repeats a request while approval is waiting | One pending approval |
+| Folder allowed, but the user was not asked about commands yet | One question. Nothing starts before a yes |
+| Another AI app or another folder | A new question |
+| The user said no, or turned commands off | Does not start, and shows as blocked in Activity |
+| AI sends several commands while the question is open | One question |
+| Settings from v0.4, where the switch meant "ask me" | Turned off. The user is asked once |
 | `&&`, pipes or `;` in arguments | Passed as plain text, never run as a second command |
 | Windows `.cmd` files such as npm with special characters | Rejected, because Windows passes them through a shell |
 | Test ID beginning with `--` | Rejected |
@@ -593,4 +594,5 @@ Steps:
 | v0.2 | 5 | Run approved commands and tests |
 | v0.3 | 6 | Set up and control everything in a desktop app, with usage charts |
 | v0.4 | 7 | Search PDFs from browser AI |
+| v0.5 | [Known issues](../../issues.md) | Faster use, one permission for commands, savings on a Home screen, Playwright |
 | Later | 8 | Work on projects from the browser |

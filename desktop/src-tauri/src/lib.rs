@@ -14,7 +14,7 @@ use tauri::{
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_notification::NotificationExt;
 
-/// Commands the user was already told about.
+/// Questions the user was already told about.
 #[derive(Default)]
 struct Announced(Mutex<HashSet<i64>>);
 
@@ -63,13 +63,13 @@ fn on_engine_event(app: &AppHandle, event: Event) {
     }
 }
 
-/// Tells the user about new commands when the window is not in front.
+/// Tells the user about new questions when the window is not in front.
 fn announce(app: &AppHandle, waiting: &[Value]) {
     if let Some(tray) = app.tray_by_id("main") {
         let text = match waiting.len() {
             0 => "ToolDock".to_owned(),
-            1 => "ToolDock: 1 command is waiting".to_owned(),
-            count => format!("ToolDock: {count} commands are waiting"),
+            1 => "ToolDock: 1 question is waiting".to_owned(),
+            count => format!("ToolDock: {count} questions are waiting"),
         };
         let _ = tray.set_tooltip(Some(text));
     }
@@ -89,10 +89,10 @@ fn announce(app: &AppHandle, waiting: &[Value]) {
     let _ = window.request_user_attention(Some(UserAttentionType::Informational));
     let who = new[0]["app"].as_str().unwrap_or("An AI app");
     let (title, body) = if new.len() == 1 {
-        let command = new[0]["command"].as_str().unwrap_or_default();
-        (format!("{who} wants to run a command"), command.chars().take(200).collect())
+        let folder = new[0]["folder"].as_str().unwrap_or_default();
+        (format!("{who} wants to run commands"), format!("Open ToolDock to answer. Folder: {folder}"))
     } else {
-        ("AI apps want to run commands".to_owned(), format!("{} commands are waiting.", new.len()))
+        ("AI apps want to run commands".to_owned(), format!("{} questions are waiting. Open ToolDock to answer.", new.len()))
     };
     let _ = app.notification().builder().title(title).body(body).show();
 }
@@ -108,7 +108,7 @@ fn explain_tray_once(app: &AppHandle) {
         .notification()
         .builder()
         .title("ToolDock is still running")
-        .body("It stays in the tray so it can ask you about commands. Right-click its icon to quit.")
+        .body("It stays in the tray so it can ask you when an AI app needs a yes. Right-click its icon to quit.")
         .show();
 }
 

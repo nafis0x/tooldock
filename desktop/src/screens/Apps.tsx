@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { ScreenProps } from "../App";
 import { type AiApp, type ConnectResult, engine } from "../engine";
+import { cost, number } from "../format";
 import { Button, Confirm, Notice, Screen, useWork } from "../ui";
 
 export function Apps({ state, reload }: ScreenProps) {
@@ -38,6 +39,7 @@ export function Apps({ state, reload }: ScreenProps) {
                 <div>
                   <h2>{app.title}</h2>
                   <p>{status(app)}</p>
+                  {saved(app) > 0 && <p>Saved about {number(saved(app))} tokens this month ({cost(saved(app), state.price)})</p>}
                 </div>
                 {app.connected && app.problem && <Button kind="primary" work={() => connect(app.name)}>Repair</Button>}
                 {app.connected && <Button onClick={() => setLeaving(app.name)}>Disconnect</Button>}
@@ -45,7 +47,7 @@ export function Apps({ state, reload }: ScreenProps) {
               </div>
               {leaving === app.name && (
                 <Confirm yes={`Disconnect ${app.title}`} onYes={() => disconnect(app.name)} onNo={() => setLeaving(null)}>
-                  <p>{app.title} loses its folders and command approvals right away.</p>
+                  <p>{app.title} can no longer use ToolDock or your folders with it.</p>
                 </Confirm>
               )}
               {result?.status === "connected" && app.connected && (
@@ -74,10 +76,13 @@ function rank(app: AiApp): number {
   return app.connected ? 0 : app.installed ? 1 : 2;
 }
 
+const saved = (app: AiApp) => (app.month ? app.month.full_tokens - app.month.sent_tokens : 0);
+
 function status(app: AiApp): string {
   if (!app.installed && !app.connected) return "Not found on this computer";
   if (!app.connected) return "Not connected";
   if (app.problem) return `Needs repair: ${app.problem}`;
+  if (!app.opened) return `Added. ${app.next_step}`;
   if (!app.last_used) return "Connected. Not used yet";
   const today = new Date().toLocaleDateString("sv");
   if (app.last_used === today) return "Connected. Last used today";

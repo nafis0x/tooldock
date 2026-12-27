@@ -8,6 +8,7 @@ from pydantic import Field
 from tooldock.documents.index import Document
 from tooldock.errors import UNSUPPORTED_FORMAT, ToolDockError
 from tooldock.permissions.listing import list_files
+from tooldock.system.program import is_desktop_app
 from tooldock.tool_base import Arguments, Result, Tool, Workspace
 
 DOCUMENT_ENDINGS = (".pdf", ".docx", ".xlsx", ".pptx", ".csv", ".txt", ".md")
@@ -20,7 +21,7 @@ class ListArguments(Arguments):
     pattern: str = Field("*", description="Name filter such as *report*")
     all_files: bool = Field(False, description="Also show files that ToolDock cannot read")
     after: str = Field("", description="The next value from the previous page")
-    limit: int = Field(100, ge=1, le=500)
+    limit: int = Field(50, ge=1, le=500)
 
 
 class DocumentArguments(Arguments):
@@ -61,7 +62,12 @@ def workspace_list(box, arguments: ListArguments) -> Result:
     if arguments.workspace_id is None:
         data = {"workspaces": [{"workspace_id": f.id, "name": f.name} for f in folders]}
         if not folders:
-            data["message"] = "No folders are allowed yet. The user can run: tooldock allow FOLDER"
+            how = (
+                "add one in ToolDock, on Folders"
+                if is_desktop_app()
+                else "run: tooldock allow FOLDER"
+            )
+            data["message"] = f"No folders are allowed yet. The user can {how}"
         if len(folders) != 1:
             return Result(data)
         workspace_id = folders[0].id
@@ -116,10 +122,11 @@ def document_export_markdown(box, arguments: DocumentArguments) -> Result:
 DOCUMENT_TOOLS = (
     Tool(
         "workspace_list",
-        "List the folders the user allowed and the documents in them. Start here. "
-        "Dependency and hidden system folders are left out.",
+        "List the allowed folders, and the documents in them with their size in bytes. Start here. "
+        "Hidden folders are left out. To see one, give its name as folder.",
         ListArguments,
         workspace_list,
+        read_only=True,
     ),
     Tool(
         "document_outline",
@@ -127,6 +134,7 @@ DOCUMENT_TOOLS = (
         "Use this or document_search before reading.",
         OutlineArguments,
         document_outline,
+        read_only=True,
     ),
     Tool(
         "document_search",
@@ -134,12 +142,14 @@ DOCUMENT_TOOLS = (
         "Often enough to answer without reading more.",
         SearchArguments,
         document_search,
+        read_only=True,
     ),
     Tool(
         "document_read_section",
         "Read one section as Markdown.",
         SectionArguments,
         document_read_section,
+        read_only=True,
     ),
     Tool(
         "document_export_markdown",

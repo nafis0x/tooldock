@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
 import type { ScreenProps } from "../App";
-import { engine, onDrop, pickFolder } from "../engine";
+import { type AiApp, engine, onDrop, pickFolder } from "../engine";
 import { Button, Confirm, Icon, Notice, Screen, Switch, useWork } from "../ui";
+import { CommandWarning } from "./Approvals";
 
 export function Folders({ state, reload }: ScreenProps) {
   const connected = state.apps.filter((app) => app.connected);
   const names = connected.map((app) => app.name);
   const [broad, setBroad] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
+  const [allowing, setAllowing] = useState<{ folder: string; app: AiApp } | null>(null);
   const [dropping, setDropping] = useState(false);
   const { run, message } = useWork(reload);
 
@@ -28,7 +30,7 @@ export function Folders({ state, reload }: ScreenProps) {
   return (
     <Screen
       title="Folders"
-      intro="AI apps can read documents only in these folders. New and edited files work without asking again."
+      intro="Choose what each AI app can do with ToolDock in your folders. New files work without asking again."
       actions={<Button kind="primary" icon="plus" disabled={!names.length} work={async () => add(await pickFolder())}>Add folder</Button>}
     >
       {message}
@@ -63,8 +65,14 @@ export function Folders({ state, reload }: ScreenProps) {
                 <p>AI apps can no longer read it. Your files stay where they are.</p>
               </Confirm>
             )}
+            {allowing?.folder === folder.path && (
+              <Confirm yes={`Allow ${allowing.app.title}`} onNo={() => setAllowing(null)}
+                onYes={() => run(() => engine.setAccess(folder.path, allowing.app.name, true, true)).then(() => setAllowing(null))}>
+                <CommandWarning app={allowing.app.title} />
+              </Confirm>
+            )}
             <table className="access">
-              <thead><tr><th scope="col">AI app</th><th scope="col">Read documents</th><th scope="col">Ask to run commands</th></tr></thead>
+              <thead><tr><th scope="col">AI app</th><th scope="col">Read documents</th><th scope="col">Run commands</th></tr></thead>
               <tbody>
                 {connected.map((app) => {
                   const reads = folder.readers.includes(app.name);
@@ -74,7 +82,7 @@ export function Folders({ state, reload }: ScreenProps) {
                     <tr key={app.name}>
                       <th scope="row">{app.title}</th>
                       <td><Switch label={`${app.title} can read ${folder.name}`} checked={reads} onChange={(on) => set(on, false)} /></td>
-                      <td><Switch label={`${app.title} can ask to run commands in ${folder.name}`} checked={runs} disabled={!reads || !folder.reachable} onChange={(on) => set(true, on)} /></td>
+                      <td><Switch label={`${app.title} can run commands in ${folder.name}`} checked={runs} disabled={!reads || !folder.reachable} onChange={(on) => on ? setAllowing({ folder: folder.path, app }) : set(true, false)} /></td>
                     </tr>
                   );
                 })}

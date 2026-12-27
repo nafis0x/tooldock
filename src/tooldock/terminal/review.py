@@ -1,12 +1,10 @@
-"""Shows waiting commands to the user and saves their answers."""
+"""Asks in the terminal whether an AI app may run commands, and saves the answer."""
 
 import subprocess
 import time
 import unicodedata
 
-from tooldock.permissions.commands import CommandPermissions, WaitingRequest
-
-ANSWERS = {"o": "once", "a": "always", "d": "deny"}
+from tooldock.permissions.commands import WARNING, CommandPermissions, Question
 
 
 def command_text(command: list[str]) -> str:
@@ -18,48 +16,39 @@ def command_text(command: list[str]) -> str:
     )
 
 
-def describe(waiting: WaitingRequest, titles: dict[str, str]) -> str:
-    request = waiting.request
-    folder = waiting.folder + (f" ({request.subfolder})" if request.subfolder else "")
-    lines = [
-        f"{titles.get(waiting.app, waiting.app)} wants to run:",
-        f"  {command_text(request.command)}",
-        f"  in {folder}",
-        f"  using {request.program}",
-    ]
-    if request.chooses_tests:
-        lines.append("  The AI may also choose which tests to run.")
-    return "\n".join(lines)
+def describe(question: Question, titles: dict[str, str]) -> str:
+    place = question.folder + (f" ({question.subfolder})" if question.subfolder else "")
+    return "\n".join(
+        [
+            f"{titles.get(question.app, question.app)} wants to run commands in {question.folder}",
+            f"  First command: {command_text(question.command)}",
+            f"  Runs in: {place}",
+            f"  {WARNING}",
+        ]
+    )
 
 
 def review(permissions: CommandPermissions, titles: dict[str, str], *, keep_watching: bool) -> int:
-    """Ask about each waiting command. Enter leaves it waiting."""
-    print("Commands run with your normal access to this computer. Allow only what you trust.")
+    """Ask once for each app and folder. Enter leaves the question open."""
     if keep_watching:
-        print("Waiting for requests. Press Ctrl+C to stop.")
+        print("Waiting for questions. Press Ctrl+C to stop.")
     skipped: set[int] = set()
     while True:
-        requests = [item for item in permissions.waiting() if item.id not in skipped]
-        for item in requests:
+        questions = [item for item in permissions.waiting() if item.id not in skipped]
+        for item in questions:
             print(f"\n{describe(item, titles)}")
-            answer = ANSWERS.get(
-                input("Allow once (o), always (a), deny (d), or Enter to skip: ").strip().lower()
-            )
-            if answer is None:
+            answer = input("Allow? yes (y), no (n), or Enter to decide later: ").strip().lower()
+            if answer not in ("y", "yes", "n", "no"):
                 skipped.add(item.id)
-                print("Skipped. It has not run.")
-            elif permissions.answer(item.id, answer):
-                print(
-                    {"once": "Allowed once.", "always": "Always allowed.", "deny": "Denied."}[
-                        answer
-                    ]
-                )
+                print("No answer saved. Nothing has run.")
+            elif not permissions.answer(item.id, answer.startswith("y")):
+                print("That question is gone.")
+            elif answer.startswith("y"):
+                print("Allowed. It will not ask again for this folder.")
             else:
-                print("That request is no longer waiting.")
+                print("Not allowed. To change this later: tooldock allow-commands FOLDER")
         if not keep_watching:
-            if not requests:
-                print("\nNo commands are waiting.")
-            else:
-                print("\nNow tell your AI to try again.")
+            if not questions:
+                print("\nNo AI app is waiting.")
             return 0
         time.sleep(1)

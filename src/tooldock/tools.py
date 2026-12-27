@@ -16,6 +16,7 @@ from tooldock.storage.cache import DocumentCache
 from tooldock.storage.database import Database
 from tooldock.storage.runs import RunStore
 from tooldock.system.log import log_error
+from tooldock.system.program import is_desktop_app
 from tooldock.terminal.runner import CommandRunner
 from tooldock.terminal_tools import TERMINAL_TOOLS
 from tooldock.tokens import estimate_tokens
@@ -44,6 +45,7 @@ class ToolBox:
         self.database = database
         self.connection_id = connection_id
         self._recorder: UsageRecorder | None = None
+        self._listed = False
         # A person at the terminal can wait. An AI app would give up, so it gets progress instead.
         self._record = not from_terminal
         self.cache = DocumentCache()
@@ -51,7 +53,7 @@ class ToolBox:
         self.reader = DocumentReader(self.cache)
         self.commands = CommandPermissions(database)
         self.runs = RunStore(database)
-        self.runner = CommandRunner(self.runs)
+        self.runner = CommandRunner(self.runs, self._command_finished)
         self.from_terminal = from_terminal
         self.tools = TOOLS
 
@@ -65,10 +67,11 @@ class ToolBox:
         try:
             connection = self.database.connection(self.connection_id)
             if connection is None:
+                how = "open ToolDock and connect it" if is_desktop_app() else "run: tooldock setup"
                 raise ToolDockError(
-                    ACCESS_DENIED, "This AI app is not connected. The user can run: tooldock setup"
+                    ACCESS_DENIED, f"This AI app is not connected. The user can {how}"
                 )
-            self._start_recording(connection["app"])
+            self._start_recording(connection)
             if connection["website"]:
                 self.tools = WEBSITE_TOOLS
             tool = self.tools.get(name)
@@ -92,31 +95,47 @@ class ToolBox:
             )
         if self._recorder is not None:
             known = name if name in TOOLS else "unknown"
-            self._recorder.record(known, estimate_tokens(to_json(response)), source)
+            data = response.get("data", {})
+            used = arguments if response["ok"] else {}
+            self._recorder.record(
+                known,
+                estimate_tokens(to_json(response)),
+                source,
+                run_id=data.get("run_id") or used.get("run_id"),
+                folder_id=used.get("workspace_id"),
+            )
         return response
 
     def tools_were_listed(self) -> None:
-        """Count the tool instructions, because the AI has to read those too."""
+        """Note the size of the tool list. It counts when the AI uses a tool for the first time."""
         try:
             connection = self.database.connection(self.connection_id)
-        except ToolDockError:
-            return
-        if connection is not None:
+            if connection is None or self._listed:
+                return
+            self._listed = True
             if connection["website"]:
                 self.tools = WEBSITE_TOOLS
-            self._start_recording(connection["app"])
+            self._start_recording(connection)
+        except ToolDockError:
+            return
         if self._recorder is not None:
             text = "".join(
                 t.name + t.description + to_json(t.schema()) for t in self.tools.values()
             )
-            self._recorder.record("tool_instructions", estimate_tokens(text))
+            self._recorder.instructions = estimate_tokens(text)
 
     def export_folder(self) -> Path:
         return export_folder(self.database)
 
-    def _start_recording(self, app: str) -> None:
+    def _start_recording(self, connection: dict) -> None:
         if self._record and self._recorder is None:
-            self._recorder = UsageRecorder(self.database, app)
+            self._recorder = UsageRecorder(self.database, connection["id"], connection["app"])
+            if connection["opened_at"] is None:
+                self.database.mark_opened(connection["id"])
+
+    def _command_finished(self, seconds: float) -> None:
+        if self._recorder is not None:
+            self._recorder.command_finished(seconds)
 
 
 def to_json(value: dict) -> str:

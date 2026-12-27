@@ -1,6 +1,7 @@
 """Remembers commands that were run. The logs themselves are files next to the settings."""
 
 import json
+import secrets
 import shutil
 import time
 from pathlib import Path
@@ -24,6 +25,47 @@ class RunStore:
                 "INSERT INTO runs (id, connection_id, folder_id, command, status, started, updated) "
                 "VALUES (?, ?, ?, ?, 'running', ?, ?)",
                 (run_id, connection_id, folder_id, command, time.time(), time.time()),
+            )
+
+    def add_blocked(self, connection_id: str, folder_id: str, command: str) -> None:
+        """Remember a command that did not run because the user turned commands off."""
+        with self.database.open() as db:
+            same = "connection_id = ? AND folder_id = ? AND command = ? AND status = 'blocked'"
+            db.execute(f"DELETE FROM runs WHERE {same}", (connection_id, folder_id, command))
+        self._add_finished(connection_id, folder_id, command, "blocked", None, {})
+
+    def add_document(
+        self, connection_id: str, folder_id: str, what: str, sent: int, full: int
+    ) -> None:
+        """Remember that a document was used, without its name."""
+        self._add_finished(
+            connection_id, folder_id, what, "document", sent, {"log_tokens": full} if full else {}
+        )
+
+    def _add_finished(self, connection_id, folder_id, text, status, sent, result) -> None:
+        with self.database.open() as db:
+            db.execute(
+                "INSERT INTO runs (id, connection_id, folder_id, command, status, started, updated,"
+                " sent_tokens, result) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    f"run-{secrets.token_hex(5)}",
+                    connection_id,
+                    folder_id,
+                    text,
+                    status,
+                    time.time(),
+                    time.time(),
+                    sent,
+                    json.dumps(result),
+                ),
+            )
+
+    def add_sent(self, run_id: str, tokens: int) -> None:
+        """Count what the AI was sent about a run."""
+        with self.database.open() as db:
+            db.execute(
+                "UPDATE runs SET sent_tokens = COALESCE(sent_tokens, 0) + ? WHERE id = ?",
+                (tokens, run_id),
             )
 
     def still_running(self, run_id: str) -> bool:
@@ -65,14 +107,14 @@ class RunStore:
     def delete(self, *, everything: bool = False, only: str | None = None) -> int:
         """Delete finished runs: all, one, or those that are old or no longer allowed."""
         now = time.time()
-        with self.database.open() as db:
+        with self.database.open(changes=True) as db:
             if only is not None:
                 chosen, values = "id = ?", (only,)
             elif everything:
                 chosen, values = "1", ()
             else:
                 chosen = (
-                    "(updated < ? OR NOT EXISTS (SELECT 1 FROM command_folders AS allowed "
+                    "(updated < ? OR NOT EXISTS (SELECT 1 FROM grants AS allowed "
                     "WHERE allowed.connection_id = runs.connection_id "
                     "AND allowed.folder_id = runs.folder_id))"
                 )

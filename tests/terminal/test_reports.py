@@ -63,7 +63,6 @@ def test_two_thousand_tests_with_three_failures(terminal, docs):  # noqa: F811
         "total": 2000,
         "passed": 1997,
         "failed": 3,
-        "skipped": 0,
     }
     assert [item["test_id"] for item in run["failures"]] == [
         f"test_many.py::test_n[{n}]" for n in (7, 800, 1999)
@@ -106,12 +105,8 @@ def test_stopped_tests_are_incomplete(terminal, docs):  # noqa: F811
 
 
 def test_unknown_test_program_is_not_guessed(terminal):  # noqa: F811
-    run = terminal.run([sys.executable, "-c", "print('5 passed')"], "terminal_run_tests")
-    assert (
-        run["tests"]["outcome"] == "unknown"
-        and "cannot count" in run["note"]
-        and run["output"] == "5 passed"
-    )
+    run = terminal.run([sys.executable, "-c", "print('5 passed')"])
+    assert "tests" not in run and run["output"] == "5 passed"
 
 
 def test_secrets_in_failures_are_hidden(terminal, docs):  # noqa: F811
@@ -142,27 +137,144 @@ def test_secrets_in_failures_are_hidden(terminal, docs):  # noqa: F811
 def test_test_ids_cannot_be_options_or_leave_the_folder(terminal, docs, test_id):  # noqa: F811
     write(docs, "../outside/test_x.py", "def test_x(): pass")
     command = [sys.executable, "-m", "pytest"]
-    response = terminal.request(command, "terminal_run_tests", test_ids=[test_id])
+    response = terminal.request(command, test_ids=[test_id])
     assert response["error"]["code"] in ("INVALID_INPUT", "ACCESS_DENIED")
-    assert terminal.client.manager.commands.waiting() == []
 
 
-def test_recognizes_test_tools(docs):
-    (docs / "package.json").write_text('{"scripts": {"test": "vitest run"}}')
-    for command, tool in (
-        (["pytest"], "pytest"),
-        (["python", "-m", "pytest", "-x"], "pytest"),
-        (["uv", "run", "pytest"], "pytest"),
-        (["npx", "vitest", "run"], "vitest"),
-        (["npm", "test"], "vitest"),
-        (["npm", "run", "build"], None),
-        (["node_modules/.bin/jest"], "jest"),
-        (["C:\\x\\pytest.exe"], "pytest"),
-        (["cargo", "test"], None),
-    ):
-        assert report_tool(command, docs) == tool, command
-    assert report_arguments("vitest", ["npm", "test"], Path("r"), ["a.js > b c"])[0] == "--"
-    assert report_arguments("jest", ["npx", "jest"], Path("r"), ["a.js > b c"])[-1] == "a.js"
+SCRIPTS = {
+    "test": "vitest run",
+    "check:levels": "vitest run --config vitest.levels.mts",
+    "e2e": "cross-env CI=1 playwright test --workers=1",
+    "unit": "jest --ci",
+    "build": "tsc && vite build",
+    "verify": "node check.mjs && npm test",
+    "watch": "vitest --watch",
+}
+
+
+@pytest.mark.parametrize(
+    ("command", "tool"),
+    [
+        ("pytest", "pytest"),
+        ("python -m pytest -x", "pytest"),
+        ("python3.12 -P -m pytest", "pytest"),
+        ("uv run pytest", "pytest"),
+        ("C:/x/pytest.exe", "pytest"),
+        ("npx vitest run", "vitest"),
+        ("npx --yes vitest@latest run", "vitest"),
+        ("npm test", "vitest"),
+        ("npm t", "vitest"),
+        ("npm test -- --maxWorkers=1", "vitest"),
+        ("npm run check:levels", "vitest"),
+        ("npm run e2e", "playwright"),
+        ("pnpm unit", "jest"),
+        ("yarn run unit", "jest"),
+        ("node_modules/.bin/jest", "jest"),
+        ("npx playwright test --reporter=line", "playwright"),
+        # These do not run tests, or ToolDock cannot be sure.
+        ("npm run build", None),
+        ("npm run verify", None),
+        ("npm run watch", None),
+        ("npm run missing", None),
+        ("npm install", None),
+        ("npm", None),
+        ("pip install pytest", None),
+        ("python tools/pytest", None),
+        ("python -c pytest", None),
+        ("pytest --collect-only", None),
+        ("npx vitest list", None),
+        ("npx vitest --reporter=json", None),
+        ("npx playwright install chromium", None),
+        ("npx playwright test --ui", None),
+        ("npx playwright show-report", None),
+        ("cargo test", None),
+    ],
+)
+def test_recognizes_test_programs(docs, command, tool):
+    (docs / "package.json").write_text(json.dumps({"scripts": SCRIPTS}))
+    assert report_tool(command.split(), docs) == tool
+
+
+def test_a_strange_package_file_is_no_problem(docs):
+    for content in ("", "[]", '{"scripts": []}', '{"scripts": {"test": 5}}'):
+        (docs / "package.json").write_text(content)
+        assert report_tool(["npm", "test"], docs) is None
+
+
+def test_added_arguments(docs):
+    (docs / "package.json").write_text(json.dumps({"scripts": SCRIPTS}))
+
+    def added(tool, command, *test_ids):
+        return report_arguments(tool, command.split(), docs, Path("r"), list(test_ids))
+
+    assert added("vitest", "npm test", "a.js > b c")[0] == "--"
+    assert "--" not in added("vitest", "npm test -- --maxWorkers=1")
+    assert added("jest", "npx jest", "a.js > b c")[-1] == "a.js"
+    assert added("vitest", "npx vitest --reporter=dot")[0] == "--reporter=json"
+    assert added("playwright", "npx playwright test --reporter line") == ["--reporter=line,json"]
+    assert added("playwright", "npx playwright test", "e2e/a.spec.ts:7 > cart > pays") == [
+        "--reporter=list,json",
+        "e2e/a.spec.ts:7",
+    ]
+
+
+def test_slow_tests_are_named(terminal, docs, monkeypatch):  # noqa: F811
+    monkeypatch.setattr("tooldock.terminal.runner.SLOW_TEST", 1)
+    write(docs, "test_a.py", "import time\ndef test_slow(): time.sleep(1.2)\ndef test_ok(): pass")
+    run = terminal.pytest()
+    slow = {"test_id": "test_a.py::test_slow", "seconds": 1}
+    assert run["tests"] == {"outcome": "passed", "total": 2, "passed": 2, "slowest": slow}
+    # The window shows more than the AI needs.
+    saved = terminal.client.box.runs.get(run["run_id"])["result"]["tests"]
+    assert saved["slowest"] == [slow] and saved["failed"] == 0
+
+
+def test_playwright_report(tmp_path):
+    def result(status, *errors):
+        return {"status": status, "duration": 1500, "errors": list(errors)}
+
+    def spec(title, line, status, *results, project=""):
+        tests = [{"status": status, "projectName": project, "results": list(results)}]
+        return {"title": title, "file": "a.spec.ts", "line": line, "tests": tests}
+
+    error = {
+        "message": "\x1b[31mError: expected 2 to be 3\x1b[0m\nmore",
+        "location": {"file": str(tmp_path / "e2e/a.spec.ts"), "line": 12, "column": 3},
+    }
+    data = {
+        "config": {"rootDir": str(tmp_path / "e2e")},
+        "suites": [
+            {
+                "title": "a.spec.ts",
+                "specs": [
+                    spec("opens", 3, "expected", result("passed")),
+                    spec("later", 5, "skipped"),
+                    spec("shaky", 7, "flaky", result("failed", error), result("passed")),
+                ],
+                "suites": [
+                    {
+                        "title": "cart",
+                        "specs": [
+                            spec("pays", 11, "unexpected", result("failed", error), project="web")
+                        ],
+                    }
+                ],
+            }
+        ],
+        "errors": [{"message": "Error: Cannot find module './x'"}],
+    }
+    file = tmp_path / "report.json"
+    file.write_text(json.dumps(data))
+    report = read_report("playwright", file, tmp_path)
+    assert (report.total, report.passed, report.skipped, report.flaky) == (5, 2, 1, 1)
+    pays, module = report.failures
+    assert (pays.test_id, pays.location, pays.message) == (
+        "e2e/a.spec.ts:11 > cart > pays [web]",
+        "e2e/a.spec.ts:12",
+        "Error: expected 2 to be 3",
+    )
+    assert module.message == "Error: Cannot find module './x'"
+    assert ("e2e/a.spec.ts:7 > shaky", 3.0) in report.times
 
 
 def test_javascript_report(tmp_path):
@@ -211,4 +323,5 @@ def test_broken_report_is_not_a_result(tmp_path, content):
     assert (
         read_report("jest", file, tmp_path) is None
         and read_report("pytest", file, tmp_path) is None
+        and read_report("playwright", file, tmp_path) is None
     )

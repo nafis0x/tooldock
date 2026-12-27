@@ -5,6 +5,7 @@ import secrets
 import shutil
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from tooldock.terminal.reports import read_report
 MAX_ACTIVE_RUNS = 8
 FAILURES_NAME = "failures.json"
 MAX_DETAILS = 20_000
+SLOW_TEST = 10  # Seconds. Faster tests are not worth mentioning.
 
 
 @dataclass
@@ -32,9 +34,9 @@ class Plan:
     arguments: list[str]
     shown_as: str
     time_limit: float
-    test_tool: str | None = None  # pytest, vitest or jest, when a report is expected.
-    is_test_run: bool = False
+    test_tool: str | None = None  # Which test program will write a report, if any.
     report_name: str = "report"
+    environment: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -48,8 +50,9 @@ class Run:
 class CommandRunner:
     """Owns the commands started by one AI app session."""
 
-    def __init__(self, store: RunStore):
+    def __init__(self, store: RunStore, on_finish: Callable[[float], None] = lambda seconds: None):
         self.store = store
+        self.on_finish = on_finish
         self._active: dict[str, Run] = {}
         self._lock = threading.Lock()
         self._closing = False
@@ -78,9 +81,14 @@ class CommandRunner:
             ) from problem[0]
 
     def wait(self, run_id: str, seconds: float) -> None:
+        """Wait until a run ends, also when another session of the same AI app started it."""
         run = self._active.get(run_id)
         if run is not None:
             run.finished.wait(None if seconds == float("inf") else seconds)
+            return
+        stop = time.monotonic() + seconds
+        while time.monotonic() < stop and (self.store.get(run_id) or {}).get("status") == "running":
+            time.sleep(0.5)
 
     def stop(self, run_id: str) -> None:
         """Stop a run, also when another session of the same AI app started it."""
@@ -113,7 +121,7 @@ class CommandRunner:
             process = LimitedProcess(
                 [plan.program, *plan.arguments],
                 # Without this, Python keeps its output back until the end.
-                environment={"PYTHONUNBUFFERED": "1", "NO_COLOR": "1"},
+                environment={"PYTHONUNBUFFERED": "1", "NO_COLOR": "1", **plan.environment},
                 folder=str(plan.folder),
                 accepts_input=False,
                 errors_in_output=True,
@@ -143,10 +151,11 @@ class CommandRunner:
                 shutil.rmtree(folder, ignore_errors=True)
                 return
             result["seconds"] = round(time.monotonic() - began, 1)
-            if plan.is_test_run:
+            if plan.test_tool:
                 result["tests"] = self._test_result(run, status, result.get("exit_code"))
             result["log_tokens"] = log.tokens
             self.store.finish(run.id, status, result)
+            self.on_finish(result["seconds"])
         except (OSError, ToolDockError) as error:
             log_error("finish run", error)
         finally:
@@ -195,10 +204,10 @@ class CommandRunner:
         plan = run.plan
         folder = self.store.folder(run.id)
         path = folder / plan.report_name
-        report = read_report(plan.test_tool, path, plan.folder) if plan.test_tool else None
+        report = read_report(plan.test_tool, path, plan.folder)
         path.unlink(missing_ok=True)  # The raw report is not cleaned of secrets.
         if report is None:
-            return {"outcome": "incomplete" if plan.test_tool else "unknown"}
+            return {"outcome": "incomplete"}
         redactor = Redactor()
         failures = [
             {
@@ -221,13 +230,20 @@ class CommandRunner:
             outcome = "incomplete"
         else:
             outcome = "passed"
-        return {
+        tests = {
             "outcome": outcome,
             "total": report.total,
             "passed": report.passed,
             "failed": len(failures),
             "skipped": report.skipped,
         }
+        if report.flaky:
+            tests["passed_on_retry"] = report.flaky
+        slowest = sorted(report.times, key=lambda item: -item[1])[:3]
+        slowest = [{"test_id": name, "seconds": round(s)} for name, s in slowest if s >= SLOW_TEST]
+        if slowest:
+            tests["slowest"] = slowest
+        return tests
 
 
 def read_failures(folder: Path) -> list[dict]:

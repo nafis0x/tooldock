@@ -1,0 +1,325 @@
+# Known issues
+
+Problems we found while using ToolDock.
+
+**Rule for every fix:** use simple words in the app. A new user should always know what a button will do.
+
+| # | Problem | Priority | Status |
+|---|---|---|---|
+| 1 | The app says "Connected" too early | Medium | Fixed in v0.5 |
+| 2 | Setup picks every AI app for you | High | Fixed in v0.5 |
+| 3 | The app does not say which account is used | Low | Open |
+| 4 | "Last used today" can be wrong | Medium | Fixed in v0.5 |
+| 5 | The name "VS Code" is not clear | Low | Open |
+| 6 | The AI may not use ToolDock | High | Test again |
+| 7 | Setup promises too much about privacy | High | Fixed in v0.5 |
+| 8 | The app does not tell you when a command is blocked | High | Fixed in v0.5 |
+| 9 | Savings can show a loss | High | Test again |
+| 10 | The list of files is too long | Medium | Fixed in v0.5 |
+| 11 | ToolDock asks for approval too many times | High | Fixed in v0.5 |
+| 12 | After you approve, nothing starts | High | Fixed in v0.5 |
+| 13 | Activity does not show how long a command took or what it saved | High | Fixed in v0.5 |
+| 14 | Browser tests (Playwright) have no short result | Medium | Fixed in v0.5 |
+| 15 | The AI asks "is it done?" too many times | Medium | Fixed in v0.5 |
+| 16 | Codex checks every ToolDock call, which makes it slow | High | Test again |
+| 17 | ToolDock misses some test commands | Medium | Fixed in v0.5 |
+| 18 | ToolDock does not compare two test runs | Low | Idea |
+| 19 | Users cannot easily see how much ToolDock helps them | High | Fixed in v0.5 |
+
+Found on 2026-12-27 in v0.4.0 on Windows 11.
+
+**Test again** means that the fix is built and tested, but a real AI app must still show that it helps.
+Some fixes are a little different from the plan below:
+
+- **Issue 9:** The tool list went from 1,625 to about 1,200 tokens. The command tools stay in the list even when commands are off,
+  because the AI needs them to ask the first time.
+- **Issue 14 and 17:** There is now one tool for commands and tests. It finds out by itself if a command runs tests.
+- **Issue 15:** Now the AI is told to use the background only for servers.
+
+**Measured after the fixes, with our own test program and no real AI:**
+
+| What | v0.4 | v0.5 |
+|---|---|---|
+| Tool list | 1,625 tokens | 1,198 tokens |
+| File list of the same real folder | 2,375 tokens | 496 tokens |
+| Answer for a test run that passed | about 50 tokens | about 35 tokens |
+| Tools that Codex can use without a check | 0 of 11 | 7 of 10 |
+
+ToolDock does not save tokens for quiet commands. When we ran our own tests with `pytest -q`, the full output was only 2 lines.
+There, ToolDock used more tokens than it saved. It helps with long output: browser tests, builds, failures and documents.
+
+## 1. The app says "Connected" too early
+
+**Problem:** The app says "Connected" right after setup, even if the AI app has never opened ToolDock.
+If something goes wrong, the user will not know.
+
+**Fix:** Say "Added. Now open Codex." first. Say "Connected" after Codex has opened ToolDock.
+
+**Code:** `src/tooldock/desktop.py`, `desktop/src/screens/Apps.tsx`
+
+## 2. Setup picks every AI app for you
+
+**Problem:** Setup ticks every AI app it finds. One click connects them all, and they can all read the folder you chose.
+Users may not notice.
+
+**Fix:** Tick nothing at the start. Before the click, show what will happen: "Codex can read D:\Work".
+
+**Code:** `desktop/src/screens/Welcome.tsx`
+
+## 3. The app does not say which account is used
+
+**Problem:** Users may ask "Which account is this connected to?" The app does not answer.
+ToolDock connects to the AI app, not to an account. What the AI reads goes to the account signed in to that app.
+
+**Fix:** Add one line to the AI apps screen: "ToolDock uses the account you are signed in to in each app."
+
+**Code:** `desktop/src/screens/Apps.tsx`
+
+## 4. "Last used today" can be wrong
+
+**Problem:** The app says "Last used today" when an AI app only opens ToolDock and does nothing with it.
+This also adds about 1,625 tokens to Savings each time.
+
+**Fix:** Change "Last used" only when the AI really uses a tool. Decide if just opening ToolDock should count in Savings.
+
+**Code:** `src/tooldock/mcp_server.py`, `src/tooldock/storage/database.py`
+
+## 5. The name "VS Code" is not clear
+
+**Problem:** VS Code can have many AI tools inside it. "VS Code" in ToolDock means only its own AI chat.
+The Codex extension uses the "Codex" row. The Claude Code extension should use the "Claude Code" row, but we have not tested it.
+
+**Fix:** Change the name to "VS Code chat".
+
+**Code:** `src/tooldock/connect/vscode.py`
+
+## 6. The AI may not use ToolDock
+
+**Problem:** Claude Code and Codex can already open files and run commands. They may do that and skip ToolDock.
+Then the user saves no tokens.
+
+**Seen:** In our first test, Codex used ToolDock only 3 times: to list files, to search one document, and to try a command.
+Commands were off (see issue 8), so it did the rest of the work, and ran the tests, in its own terminal.
+
+**Next test:** Turn on commands first. Ask 10 normal questions without saying "ToolDock". Count how many times the AI uses it. The goal is 8 of 10.
+
+**Fix:** Fix issue 8 first. If the AI still skips ToolDock, write better instructions for the AI, then ask the same 10 questions again.
+
+**Code:** `src/tooldock/mcp_server.py`, `src/tooldock/document_tools.py`, `src/tooldock/terminal_tools.py`
+
+## 7. Setup promises too much about privacy
+
+**Problem:** Setup says "AI apps see only the folders you choose". This is true only when the AI uses ToolDock.
+Apps like Claude Code can still open other files without it. Setup says the same about commands, with the same problem.
+
+**Fix:** Say "With ToolDock, AI apps can read only the folders you choose" and "ToolDock asks you before it runs a new command".
+Add: "Some AI apps can also open files without ToolDock."
+
+**Code:** `desktop/src/screens/Welcome.tsx`
+
+## 8. The app does not tell you when a command is blocked
+
+**Problem:** Commands are off until the user turns them on in Folders, and setup does not say this.
+When Codex tried to run a command, ToolDock blocked it. Activity stayed empty, so the user did not know why.
+The message to the AI also names a terminal command, not the Folders screen.
+
+**Fix:**
+
+- The first time an AI app wants to run a command, ask the user. Issue 11 explains how.
+- If the user said no before, show the blocked command in Activity.
+- Tell the AI: "Ask the user to open ToolDock, go to Folders, and turn on commands."
+
+**Code:** `src/tooldock/permissions/commands.py`, `desktop/src/screens/Activity.tsx`
+
+## 9. Savings can show a loss
+
+**Problem:** After the first test, Savings said ToolDock sent 6,201 **more** tokens. These are the numbers:
+
+| What | Sent to AI | Full size |
+|---|---|---|
+| One document search | 164 | 4,505 |
+| One list of files | 2,375 | 0 |
+| One blocked command | 42 | 0 |
+| Tool list, loaded 5 times (4 by Codex, 1 by Claude Code) | 8,125 | 0 |
+
+The search worked well: it sent 96% less. But the tool list was bigger than everything else together.
+The real cost may be lower, because some AI apps load the tool list but show the AI only the tools it needs.
+
+**Second test:** Codex also ran 6 commands. Now ToolDock saved tokens. These are the numbers for Codex:
+
+| What | Sent to AI | Full size | Saved |
+|---|---|---|---|
+| Documents | 273 | 10,723 | 97% |
+| Commands and tests | 5,599 | 19,640 | 71% |
+| List of files | 2,497 | 0 | |
+| Tool list, loaded 6 times | 9,750 | 0 | |
+| **Total** | **18,119** | **30,363** | **40%** |
+
+"Full size" means the AI reads every document and log in full. An AI often reads only a part, so the real saving can be lower.
+
+**Goal:** Save at least 40%, with the tool list counted. To prove it, do the same task with and without ToolDock and compare.
+Codex told us that a good AI can already filter long output in its own terminal. So ToolDock must be better than that, not only better than reading everything.
+
+**Fix:**
+
+- Make the tool list shorter. Leave out the command tools when commands are off.
+- Find out how much of the tool list each AI app really gives to the AI.
+- Show two simple numbers: "Saved on documents and tests" and "Cost of using ToolDock".
+
+**Code:** `src/tooldock/tool_base.py`, `src/tooldock/usage/report.py`, `desktop/src/screens/Savings.tsx`
+
+## 10. The list of files is too long
+
+**Problem:** One list of files used 2,375 tokens. It had old copies of the same documents from a hidden folder.
+
+**Fix:** Skip hidden folders unless the AI asks for them. Show a short list first.
+
+**Code:** `src/tooldock/permissions/listing.py`, `src/tooldock/document_tools.py`
+
+## 11. ToolDock asks for approval too many times
+
+**Problem:** The user turns on commands in Folders, and then must still approve every new command in Approvals.
+That is two permissions for one thing. In one test, Codex needed 5 more approvals before anything could run.
+
+**Decision:** One permission is enough. ToolDock asks one time for each AI app and folder.
+
+**How it should work:**
+
+1. The AI needs to run a command, so it asks ToolDock.
+2. The first time, ToolDock asks the user: "Codex wants to run commands in D:\Work. Allow?"
+3. The user clicks "Allow". The command starts right away.
+4. Next time, commands run without asking.
+
+**Fix:**
+
+- Change the switch in Folders from "Ask to run commands" to "Run commands". "Allow" turns this switch on.
+- If the user already turned the switch on, do not ask at all.
+- If the user clicks "Don't allow", the switch stays off. The user can turn it on later in Folders.
+- Before the user allows it, say: "Codex can run any command. A command can also change or delete files outside this folder."
+- Every command still shows in Activity.
+- Another AI app or another folder asks one time too. Websites can never run commands.
+- In v0.4 this switch only meant "ask me". After the update, ask one time again. Do not allow everything without telling the user.
+
+This changes rule 4 in `docs/superpowers/specs/local-tools.md`, so update that file too.
+
+**Code:** `src/tooldock/permissions/commands.py`, `src/tooldock/desktop.py`, `desktop/src/screens/Approvals.tsx`, `desktop/src/screens/Folders.tsx`
+
+## 12. After you approve, nothing starts
+
+**Problem:** After the user approves, they must go back to the AI and say "try again".
+The AI also tells them to run `tooldock approve` in PowerShell. App users do not need this, and it may not work for them.
+
+**Fix:**
+
+- Wait a short time for the answer. If the user approves, start the command right away.
+- If the wait ends, tell the AI: "Ask the user to open ToolDock and go to Approvals. Then try again."
+
+**Code:** `src/tooldock/permissions/commands.py`, `src/tooldock/terminal_tools.py`
+
+## 13. Activity does not show how long a command took or what it saved
+
+**Problem:** Activity shows only when a command started, like "13 min ago". The list does not show how long it took.
+It also does not show how many tokens ToolDock saved.
+
+**Fix:** Show all three in the list: "Finished in 37 s · Saved 71% · 13 min ago".
+The time and the full size are already saved. ToolDock must also save how much of each run it sent to the AI.
+If a result is very small, do not show a saving.
+
+**Code:** `desktop/src/screens/Activity.tsx`, `src/tooldock/storage/runs.py`, `src/tooldock/terminal_tools.py`
+
+## 14. Browser tests (Playwright) have no short result
+
+**Problem:** ToolDock understands pytest, Vitest and Jest. It does not understand Playwright.
+So the AI gets a part of the log, not a simple result like "20 passed". One failed run had a log of 8,809 tokens.
+
+**Fix:** Read Playwright results too. Show how many passed, which failed, and the slowest tests.
+
+**Code:** `src/tooldock/terminal/reports.py`, `src/tooldock/terminal_tools.py`
+
+## 15. The AI asks "is it done?" too many times
+
+**Problem:** In the second test, Codex asked for the status 19 times. This used 4,376 tokens, most of what ToolDock sent for commands.
+ToolDock can already wait up to 45 seconds for a command. But Codex started every command "in the background", so ToolDock did not wait.
+After that, each status request waited only 5 seconds.
+
+**Fix:**
+
+- Tell the AI to use "background" only for servers, not for tests or builds.
+- Let a status request wait up to 45 seconds, and answer as soon as the command ends.
+- While a command is running, send a very short answer.
+
+**Code:** `src/tooldock/terminal_tools.py`
+
+## 16. Codex checks every ToolDock call, which makes it slow
+
+**Problem:** Codex can use a second AI to check if an action is safe. In our test it checked all 41 ToolDock calls.
+Each check took about 4.6 seconds, 3 minutes in total. ToolDock itself answers in less than half a second.
+
+26 of the 41 calls only read something. ToolDock does not tell Codex which tools are read-only.
+[OpenAI says](https://developers.openai.com/codex/agent-approvals-security) that Codex uses these labels to decide when to ask.
+OpenAI also says that ChatGPT plans do not count these checks in the Codex usage limit.
+
+**Fix:** Label these 7 tools as read-only: list files, outline, search, read section, status, errors and read log.
+Do not label the tools that run or stop commands, or save files. Then repeat the test and count the checks.
+
+**Done when:** Codex no longer checks the read-only tools. We have not tested this yet.
+
+**Code:** `src/tooldock/tool_base.py`, `src/tooldock/mcp_server.py`
+
+## 17. ToolDock misses some test commands
+
+**Problem:** ToolDock knows `npm test`, but not other scripts in `package.json` that also run tests, like `npm run check`.
+In our test, one of these passed, but ToolDock said "unknown".
+
+**Fix:** For `npm run NAME`, look at what that script runs. If it is Vitest or Jest, show the normal test result.
+
+**Code:** `report_tool` in `src/tooldock/terminal/reports.py`
+
+## 18. ToolDock does not compare two test runs
+
+**Idea from Codex:** After a fix, say what changed: "3 fixed, 1 new failure, 2 still failing".
+Then the AI does not need to read both results. Do this after the other issues.
+
+## 19. Users cannot easily see how much ToolDock helps them
+
+**Problem:** The numbers are hidden in the Savings screen, and there is no cost or time.
+Users should see the value of ToolDock as soon as they open it.
+
+**Fix:** Add a Home screen and open it first. Show big, simple numbers for today, this month and this year:
+
+| Number | Example | How we get it |
+|---|---|---|
+| **Tokens saved** | 12,244 (40%) | Full size, minus everything ToolDock sent, with the tool list |
+| **Money saved** | About $0.06, if 1 million tokens cost $5 | Tokens saved x the price of the AI model |
+| **Command time** | 11 min 39 s in 6 commands | Start and end time of each command |
+| **Work done** | 6 commands, 2 document searches | Count of what the AI did |
+
+Show the numbers in other places too:
+
+- **Activity:** time, tokens and money for each command (this includes issue 13). Add document searches to the list, without file names.
+- **AI apps:** what each app saved this month.
+- **Savings:** the full details and the chart.
+
+**Keep the numbers honest:**
+
+- Say "about". These are estimates.
+- Money: ToolDock does not know which AI model is used. Let the user choose a model or type a price.
+  Say "at API prices", because users with a monthly plan do not pay for each token.
+- Time: show how long commands took. Do not say "time saved" until we measure the same task with and without ToolDock.
+- If ToolDock used more tokens than it saved, show that too, and say why.
+
+**Done when:** A new user can open ToolDock and see in 5 seconds how much it helped.
+
+**Code:** new `desktop/src/screens/Home.tsx`, `desktop/src/App.tsx`, `src/tooldock/usage/report.py`, `src/tooldock/desktop.py`
+
+# Test by hand
+
+Start a new chat in the AI app first. Old chats cannot see ToolDock.
+
+- [ ] Ask "What documents can you see in ToolDock?" It shows only files from your folder.
+- [ ] Ask about something in one of the files. The answer is right.
+- [ ] Ask it to use ToolDock to read a file in another folder. ToolDock says no.
+- [ ] Turn on commands for the folder. Ask it to run your tests with ToolDock. ToolDock asks you first, under Approvals.
+- [ ] Open Activity. You can see the test run.
+- [ ] Open Savings. You can see the tokens.
+- [ ] Do the test in issue 6.

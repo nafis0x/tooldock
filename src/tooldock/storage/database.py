@@ -90,6 +90,37 @@ CREATE TABLE website_tokens (
     used REAL
 );
 """,
+    # Commands need one yes for each app and folder. Older versions asked about every command,
+    # so an old "on" was not a yes to everything. It is turned off, and the app asks again.
+    """
+DROP TABLE approvals;
+DELETE FROM command_folders;
+CREATE TABLE command_requests (
+    id INTEGER PRIMARY KEY,
+    connection_id TEXT NOT NULL,
+    folder_id TEXT NOT NULL,
+    subfolder TEXT NOT NULL,
+    command TEXT NOT NULL,
+    answer TEXT NOT NULL,
+    asked REAL NOT NULL,
+    UNIQUE (connection_id, folder_id),
+    FOREIGN KEY (connection_id, folder_id) REFERENCES grants(connection_id, folder_id)
+        ON DELETE CASCADE
+);
+ALTER TABLE runs ADD COLUMN sent_tokens INTEGER;
+ALTER TABLE usage ADD COLUMN seconds REAL NOT NULL DEFAULT 0;
+DELETE FROM usage WHERE tool = 'tool_instructions' AND NOT EXISTS (
+    SELECT 1 FROM usage AS used WHERE used.local_date = usage.local_date
+    AND used.app = usage.app AND used.tool != 'tool_instructions'
+);
+INSERT INTO usage
+    SELECT date(runs.started, 'unixepoch', 'localtime'), connections.app, 'command_finished',
+        COUNT(*), 0, 0, SUM(COALESCE(json_extract(runs.result, '$.seconds'), 0))
+    FROM runs JOIN connections ON connections.id = runs.connection_id
+    WHERE runs.status != 'running' GROUP BY 1, 2;
+ALTER TABLE connections ADD COLUMN opened_at TEXT;
+UPDATE connections SET opened_at = created_at WHERE app IN (SELECT app FROM usage);
+""",
 )
 SCHEMA_VERSION = len(UPGRADES)
 
@@ -105,7 +136,12 @@ class Database:
         self.path = path or data_folder() / "settings.db"
 
     @contextmanager
-    def open(self) -> Iterator[sqlite3.Connection]:
+    def open(self, *, changes: bool = False) -> Iterator[sqlite3.Connection]:
+        """Use the settings. Say changes=True when reading first and then changing something.
+
+        Two apps that both read and then both want to change would block each other. With
+        changes=True the second one waits for its turn instead.
+        """
         connection = None
         try:
             connection = sqlite3.connect(self.path, timeout=5, isolation_level=None)
@@ -113,7 +149,7 @@ class Database:
             connection.execute("PRAGMA foreign_keys = ON")
             if connection.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
                 self._upgrade(connection)
-            connection.execute("BEGIN")
+            connection.execute("BEGIN IMMEDIATE" if changes else "BEGIN")
             yield connection
             connection.execute("COMMIT")
         except sqlite3.OperationalError as error:
@@ -176,6 +212,14 @@ class Database:
             ).fetchone()
             return dict(row) if row else None
 
+    def mark_opened(self, connection_id: str) -> None:
+        """Remember that the AI app really started ToolDock, not only that it was set up."""
+        with self.open() as db:
+            db.execute(
+                "UPDATE connections SET opened_at = ? WHERE id = ? AND opened_at IS NULL",
+                (now(), connection_id),
+            )
+
     def remove_connection(self, connection_id: str) -> None:
         with self.open() as db:
             db.execute("DELETE FROM grants WHERE connection_id = ?", (connection_id,))
@@ -234,31 +278,43 @@ class Database:
 
     # Usage counts
 
-    def add_usage(self, date: str, app: str, tool: str, calls: int, sent: int, full: int) -> None:
+    def add_usage(
+        self,
+        date: str,
+        app: str,
+        tool: str,
+        calls: int,
+        sent: int,
+        full: int,
+        seconds: float = 0,
+    ) -> None:
         with self.open() as db:
             db.execute(
-                "INSERT INTO usage VALUES (?, ?, ?, ?, ?, ?) "
+                "INSERT INTO usage VALUES (?, ?, ?, ?, ?, ?, ?) "
                 "ON CONFLICT (local_date, app, tool) DO UPDATE SET calls = calls + excluded.calls, "
                 "sent_tokens = sent_tokens + excluded.sent_tokens, "
-                "full_tokens = full_tokens + excluded.full_tokens",
-                (date, app, tool, calls, sent, full),
+                "full_tokens = full_tokens + excluded.full_tokens, "
+                "seconds = seconds + excluded.seconds",
+                (date, app, tool, calls, sent, full, seconds),
             )
 
     def usage(self, date_prefix: str) -> list[dict]:
-        """Return totals for each day and app. A prefix such as 2026-12 selects a month."""
+        """Return the counts of each day, app and tool. A prefix such as 2026-12 selects a month."""
         with self.open() as db:
             rows = db.execute(
-                "SELECT local_date, app, SUM(calls) AS calls, SUM(sent_tokens) AS sent_tokens, "
-                "SUM(full_tokens) AS full_tokens FROM usage WHERE substr(local_date, 1, ?) = ? "
-                "GROUP BY local_date, app ORDER BY local_date, app",
+                "SELECT * FROM usage WHERE substr(local_date, 1, ?) = ? "
+                "ORDER BY local_date, app, tool",
                 (len(date_prefix), date_prefix),
             )
             return [dict(row) for row in rows]
 
     def last_used(self) -> dict[str, str]:
-        """Return the last day each app used ToolDock."""
+        """Return the last day each app used a tool. Only loading the tool list does not count."""
         with self.open() as db:
-            rows = db.execute("SELECT app, MAX(local_date) AS day FROM usage GROUP BY app")
+            rows = db.execute(
+                "SELECT app, MAX(local_date) AS day FROM usage "
+                "WHERE tool != 'tool_instructions' GROUP BY app"
+            )
             return {row["app"]: row["day"] for row in rows}
 
     def clear_usage(self) -> None:

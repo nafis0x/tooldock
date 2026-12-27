@@ -12,8 +12,6 @@ from tooldock.system.paths import long_path, plain_path, real_path
 
 SKIPPED_FOLDERS = {
     "node_modules",
-    ".git",
-    ".venv",
     "__pycache__",
     "$recycle.bin",
     "system volume information",
@@ -23,18 +21,21 @@ MAX_SECONDS = 10
 
 def list_files(
     folder: Folder, start: Path, *, pattern: str, endings: tuple[str, ...], after: str, limit: int
-) -> tuple[list[dict], str | None]:
-    """Return a page of files and the position to continue from, or None at the end."""
+) -> tuple[dict[str, int], str | None]:
+    """Return a page of files with their sizes, and the position to continue from.
+
+    Folders with a name like .cache are left out, unless the AI asks for one by name.
+    """
     prefix = start.relative_to(folder.path).parts
     after_key = [_sort_key(part) for part in after.split("/")] if after else []
     deadline = time.monotonic() + MAX_SECONDS
-    found: list[dict] = []
+    found: dict[str, int] = {}
     for parts, entry in _walk(start, prefix, after_key):
         relative = "/".join(parts)
         if entry is not None and _matches(relative, pattern, endings):
             size = _size_if_allowed(entry, folder)
             if size is not None:
-                found.append({"path": relative, "size": size})
+                found[relative] = size
         if len(found) >= limit or time.monotonic() > deadline:
             return found, relative
     return found, None
@@ -56,7 +57,8 @@ def _walk(directory: Path, prefix: tuple[str, ...], after: list) -> Iterator[tup
             continue
         is_folder = entry.is_dir(follow_symlinks=False) and not entry.is_junction()
         if is_folder:
-            if entry.name.casefold() in SKIPPED_FOLDERS or is_blocked(plain_path(entry.path)):
+            hidden = entry.name.startswith(".") or entry.name.casefold() in SKIPPED_FOLDERS
+            if hidden or is_blocked(plain_path(entry.path)):
                 continue
             yield parts, None
             yield from _walk(plain_path(entry.path), parts, after if key == inside else [])

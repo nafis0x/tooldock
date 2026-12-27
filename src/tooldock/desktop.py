@@ -27,6 +27,7 @@ from tooldock.terminal.logs import read_lines
 from tooldock.terminal.review import command_text
 from tooldock.terminal.runner import read_failures
 from tooldock.tools import EXPORT_FOLDER_SETTING, export_folder
+from tooldock.usage.prices import MODELS, save_price
 from tooldock.usage.record import RECORDING_SETTING
 from tooldock.usage.report import usage_report
 
@@ -47,7 +48,7 @@ class DesktopActions:
             action.__name__: validate_call(config=STRICT)(action)
             for action in (
                 self.state, self.connect, self.disconnect, self.allow, self.revoke, self.set_access,
-                self.answer, self.forget, self.recent_runs, self.run_log, self.stop_run,
+                self.answer, self.set_price, self.recent_runs, self.run_log, self.stop_run,
                 self.delete_run, self.clear_runs, self.usage, self.set_recording, self.clear_usage,
                 self.set_export_folder, self.check, self.browser_on, self.browser_off, self.pair,
                 self.cancel_pairing, self.set_website_folder, self.disconnect_website,
@@ -60,6 +61,7 @@ class DesktopActions:
         """Return what every screen needs, apart from logs and charts."""
         connections = {row["app"]: row for row in self.manager.database.connections()}
         last_used = self.manager.database.last_used()
+        month = usage_report(self.manager.database, "month")
         apps = []
         for name, app in APPS.items():
             row = connections.get(name)
@@ -69,8 +71,10 @@ class DesktopActions:
                     "title": app.title,
                     "installed": app.is_installed(),
                     "connected": row is not None,
+                    "opened": row is not None and row["opened_at"] is not None,
                     "problem": entry_problem(row) if row else None,
                     "last_used": last_used.get(name),
+                    "month": month["apps"].get(name),
                     "next_step": app.after_connecting,
                 }
             )
@@ -78,7 +82,8 @@ class DesktopActions:
             "apps": apps,
             "folders": self._folders(connections),
             "waiting": waiting_commands(self.manager),
-            "always": [_question(item) for item in self.manager.commands.always()],
+            "price": month["price"],
+            "models": MODELS,
             "export_folder": str(export_folder(self.manager.database)),
             "recording": self.manager.database.setting(RECORDING_SETTING) != "off",
             "browser": self._browser(last_used),
@@ -218,19 +223,13 @@ class DesktopActions:
 
     # Commands
 
-    def answer(self, request_id: int, answer: str) -> dict:
-        if answer not in ("once", "always", "deny"):
-            raise ToolDockError(INVALID_INPUT, "Unknown answer.")
-        return {"saved": self.manager.commands.answer(request_id, answer)}
-
-    def forget(self, request_id: int) -> dict:
-        self.manager.commands.forget(request_id)
-        return {}
+    def answer(self, request_id: int, allow: bool) -> dict:
+        return {"saved": self.manager.commands.answer(request_id, allow)}
 
     def recent_runs(self) -> dict:
         titles = {
             row["id"]: TITLES.get(row["app"], row["app"])
-            for row in self.manager.database.connections()
+            for row in self.manager.database.connections() + self.manager.database.websites()
         }
         return {
             "runs": [
@@ -243,6 +242,8 @@ class DesktopActions:
                     "seconds": run["result"].get("seconds"),
                     "exit_code": run["result"].get("exit_code"),
                     "tests": run["result"].get("tests"),
+                    "full_tokens": run["result"].get("log_tokens"),
+                    "sent_tokens": run["sent_tokens"],
                 }
                 for run in self.runs.recent(100)
             ]
@@ -290,15 +291,19 @@ class DesktopActions:
         bars: dict[str, dict] = {}
         length = {"day": 10, "month": 10, "year": 7}[period]
         for row in self.manager.database.usage(when):
-            bar = bars.setdefault(row["local_date"][:length], {"sent": 0, "full": 0, "calls": 0})
+            bar = bars.setdefault(row["local_date"][:length], {"sent": 0, "full": 0})
             bar["sent"] += row["sent_tokens"]
             bar["full"] += row["full_tokens"]
-            bar["calls"] += row["calls"]
         report = usage_report(self.manager.database, period, when)
         apps = [
             {"title": TITLES.get(name, name), **total} for name, total in report["apps"].items()
         ]
         return {**report, "apps": apps, "bars": bars}
+
+    def set_price(self, model: str, dollars: float = 0) -> dict:
+        """Choose the AI model, or an own price, for the estimate of money saved."""
+        save_price(self.manager.database, model, dollars)
+        return {}
 
     def set_recording(self, on: bool) -> dict:
         self.manager.database.save_setting(RECORDING_SETTING, "on" if on else "off")
@@ -327,11 +332,9 @@ def _question(item) -> dict:
     return {
         "id": item.id,
         "app": TITLES.get(item.app, item.app),
-        "command": command_text(item.request.command),
+        "command": command_text(item.command),
         "folder": item.folder,
-        "subfolder": item.request.subfolder,
-        "program": item.request.program,
-        "chooses_tests": item.request.chooses_tests,
+        "subfolder": item.subfolder,
     }
 
 

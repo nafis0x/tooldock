@@ -65,6 +65,44 @@ def test_apps_are_counted_separately_at_the_same_time(client, other_client, docs
     assert apps["claude-code"]["calls"] == apps["gemini-cli"]["calls"] == 20
 
 
+def test_checking_the_connection_is_free(client, docs):
+    client.allow(docs)
+    for _ in range(3):
+        client.box.tools_were_listed()
+    assert not totals(client.manager)["apps"] and not client.manager.database.last_used()
+    client.data("workspace_list")
+    client.box.tools_were_listed()
+    client.data("workspace_list")
+    rows = {row["tool"]: row for row in client.manager.database.usage("2")}
+    assert rows["tool_instructions"]["calls"] == 1 and rows["workspace_list"]["calls"] == 2
+    report = totals(client.manager)
+    assert report["apps"]["claude-code"]["calls"] == 2
+    assert report["other_tokens"] == report["sent_tokens"] > 1000
+
+
+def test_documents_and_commands_are_added_up_apart(manager):
+    for tool, sent, full, seconds in (
+        ("tool_instructions", 1000, 0, 0),
+        ("document_search", 100, 5000, 0),
+        ("terminal_run", 200, 8000, 0),
+        ("terminal_status", 50, 0, 0),
+        ("command_finished", 0, 0, 61.4),
+    ):
+        manager.database.add_usage("2026-12-27", "codex", tool, 1, sent, full, seconds)
+    report = usage_report(manager.database, "day", "2026-12-27")
+    assert report["documents"] == {"requests": 1, "sent_tokens": 100, "full_tokens": 5000}
+    assert report["commands"] == {
+        "finished": 1,
+        "seconds": 61.4,
+        "sent_tokens": 250,
+        "full_tokens": 8000,
+    }
+    assert report["other_tokens"] == 1000 and report["saved_tokens"] == 11_650
+    assert report["apps"]["codex"]["calls"] == 3
+    text = report_text(report, {})
+    assert "1 in 1 min 1 s" in text and "$0.02" in text
+
+
 def test_day_month_and_year(manager):
     manager.database.add_usage("2025-12-31", "claude-code", "x", 1, 10, 100)
     manager.database.add_usage("2026-01-01", "claude-code", "x", 1, 20, 200)

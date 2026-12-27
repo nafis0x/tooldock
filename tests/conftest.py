@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from tooldock import terminal_tools
 from tooldock.connect.manage import Manager
 from tooldock.tools import ToolBox
 
@@ -24,6 +25,9 @@ def private_home(tmp_path_factory, monkeypatch) -> Path:
     monkeypatch.setenv("XDG_CONFIG_HOME", str(home / "config"))
     monkeypatch.setenv("CODEX_HOME", str(home / ".codex"))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
+    # Nobody answers questions during tests, so do not wait for an answer.
+    monkeypatch.setattr(terminal_tools, "ANSWER_SECONDS", 0)
+    monkeypatch.setattr(terminal_tools, "ASK_AGAIN_SECONDS", 0)
     return home
 
 

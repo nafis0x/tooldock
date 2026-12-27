@@ -4,7 +4,8 @@ import type { AppState, Run } from "./engine";
 
 const empty = new URLSearchParams(location.search).has("empty");
 const app = (name: string, title: string, connected: boolean, more = {}) => ({
-  name, title, connected, installed: true, problem: null, last_used: connected ? today() : null,
+  name, title, connected, installed: true, problem: null, last_used: connected ? today() : null, opened: connected,
+  month: connected ? { calls: 40, sent_tokens: 21_000, full_tokens: 96_000 } : null,
   next_step: `Start a new ${title} session to load ToolDock.`, ...more,
 });
 
@@ -14,19 +15,17 @@ const state: AppState = {
     app("claude-desktop", "Claude Desktop", false, { installed: false }),
     app("vscode", "VS Code", !empty, { problem: empty ? null : "it points to a ToolDock that no longer exists" }),
     app("gemini-cli", "Gemini CLI", false),
-    app("codex", "Codex", false, { installed: false }),
+    app("codex", "Codex", !empty, { opened: false, last_used: null, month: null }),
   ],
   folders: empty ? [] : [
     { path: "D:\\Projects\\shop", name: "shop", reachable: true, readers: ["claude-code", "vscode"], runners: ["claude-code"] },
     { path: "E:\\Archive\\Annual reports", name: "Annual reports", reachable: false, readers: ["claude-code"], runners: [] },
   ],
   waiting: empty ? [] : [
-    { id: 1, app: "Claude Code", command: "npm test", folder: "D:\\Projects\\shop", subfolder: "", program: "C:\\Program Files\\nodejs\\npm.cmd", chooses_tests: true },
-    { id: 2, app: "Claude Code", command: 'python -c "import shutil; shutil.rmtree(\'build\')" --verbose --with-a-very-long-option=that-should-wrap-inside-the-box-and-never-be-hidden', folder: "D:\\Projects\\shop", subfolder: "api", program: "C:\\Python312\\python.exe", chooses_tests: false },
+    { id: 1, app: "Codex", command: 'npm test -- --reporter=verbose --with-a-very-long-option=that-should-wrap-inside-the-box-and-never-be-hidden', folder: "D:\\Projects\\shop", subfolder: "api" },
   ],
-  always: empty ? [] : [
-    { id: 9, app: "Claude Code", command: "npm run build", folder: "D:\\Projects\\shop", subfolder: "", program: "C:\\Program Files\\nodejs\\npm.cmd", chooses_tests: false },
-  ],
+  price: { model: "Claude Sonnet 5.6", dollars: 2 },
+  models: { "Claude Sonnet 5.6": 2, "Claude Opus 5.6": 4, "Claude Haiku 5.5": 0.1 },
   export_folder: "C:\\Users\\you\\ToolDock Exports",
   recording: true,
   browser: {
@@ -38,12 +37,15 @@ const state: AppState = {
 
 const now = Date.now() / 1000;
 const run = (id: string, command: string, status: Run["status"], ago: number, more = {}): Run => ({
-  id, command, app: "Claude Code", status, started: now - ago, seconds: 4.2, exit_code: status === "completed" ? 0 : 1, tests: null, ...more,
+  id, command, app: "Claude Code", status, started: now - ago, seconds: 4.2, exit_code: status === "completed" ? 0 : 1, tests: null, full_tokens: 8809, sent_tokens: 320, ...more,
 });
 let runs: Run[] = empty ? [] : [
   run("run-1", "npm run dev", "running", 60, { seconds: null, exit_code: null }),
   run("run-2", "npm test", "failed", 300, { tests: { outcome: "failed", total: 214, passed: 211, failed: 3, skipped: 0 } }),
-  run("run-3", "npm run build", "completed", 4000),
+  run("run-6", "Searched a document", "document", 900, { seconds: null, exit_code: null, full_tokens: 10723, sent_tokens: 164 }),
+  run("run-7", "npm publish", "blocked", 1500, { seconds: null, exit_code: null, full_tokens: null, sent_tokens: null }),
+  run("run-3", "npm run build", "completed", 4000, { seconds: 38.5, full_tokens: 177, sent_tokens: 160 }),
+  run("run-8", "npx playwright test", "completed", 5000, { seconds: 551, full_tokens: 10149, sent_tokens: 110, tests: { outcome: "passed", total: 20, passed: 20, failed: 0, skipped: 0, slowest: [{ test_id: "tests/campaign.spec.ts:11 > plays every level", seconds: 456 }] } }),
   run("run-4", "python -m pytest", "completed", 90000, { tests: { outcome: "passed", total: 96, passed: 95, failed: 0, skipped: 1 } }),
   run("run-5", "python scripts/import.py", "timed_out", 200000),
 ];
@@ -53,11 +55,11 @@ function today(): string {
 }
 
 function bars(period: string, when: string) {
-  const result: Record<string, { sent: number; full: number; calls: number }> = {};
+  const result: Record<string, { sent: number; full: number }> = {};
   const count = period === "year" ? 12 : 25;
   for (let n = 1; n <= count && !empty; n += n % 6 === 0 ? 3 : 1) {
     const full = ((n * 7919) % 83) * 1200;
-    result[`${when}-${String(n).padStart(2, "0")}`] = { full, sent: n === 4 ? full + 9000 : Math.round(full * 0.18) + 900, calls: n };
+    result[`${when}-${String(n).padStart(2, "0")}`] = { full, sent: n === 4 ? full + 9000 : Math.round(full * 0.18) + 900 };
   }
   return result;
 }
@@ -90,7 +92,7 @@ const actions: Record<string, (args: any) => unknown> = {
     state.waiting = state.waiting.filter((item) => item.id !== request_id);
     return { saved: true };
   },
-  forget: ({ request_id }) => ((state.always = state.always.filter((item) => item.id !== request_id)), {}),
+  set_price: ({ model, dollars }) => ((state.price = { model, dollars: state.models[model] ?? dollars }), {}),
   recent_runs: () => ({ runs }),
   run_log: ({ run_id }) => ({
     status: runs.find((item) => item.id === run_id)?.status, total_lines: 40, first_line: 0,
@@ -103,8 +105,12 @@ const actions: Record<string, (args: any) => unknown> = {
   usage: ({ period, when }) => {
     const all = bars(period, when);
     const full = Object.values(all).reduce((sum, bar) => sum + bar.full, 0);
-    const sent = Object.values(all).reduce((sum, bar) => sum + bar.sent, 0);
-    return { full_tokens: full, sent_tokens: sent, saved_tokens: full - sent, saved_percent: full ? Math.round((100 * (full - sent)) / full) : null, bars: all,
+    const loss = new URLSearchParams(location.search).has("loss");
+    const sent = loss ? full + 6201 : Object.values(all).reduce((sum, bar) => sum + bar.sent, 0);
+    const documents = { requests: 41, full_tokens: Math.round(full * 0.6), sent_tokens: Math.round(sent * 0.3) };
+    const commands = { finished: 58, seconds: 4123, full_tokens: full - documents.full_tokens, sent_tokens: Math.round(sent * 0.4) };
+    return { documents, commands, other_tokens: sent - documents.sent_tokens - commands.sent_tokens, price: state.price,
+      saved_dollars: ((full - sent) * state.price.dollars) / 1e6, full_tokens: full, sent_tokens: sent, saved_tokens: full - sent, saved_percent: full ? Math.round((100 * (full - sent)) / full) : null, bars: all,
       apps: empty ? [] : [{ title: "Claude Code", calls: 312, sent_tokens: sent - 9000, full_tokens: full - 40000 }, { title: "VS Code", calls: 48, sent_tokens: 9000, full_tokens: 40000 }] };
   },
   set_recording: ({ on }) => ((state.recording = on), {}),
