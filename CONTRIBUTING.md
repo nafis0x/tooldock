@@ -21,7 +21,7 @@ uv run --locked ruff check .
 uv run --locked ruff format --check .
 ~~~
 
-GitHub runs the same checks on Windows, Mac and Linux for every pull request.
+GitHub runs the same checks on Windows and Linux for every pull request. After merging, it also uses a Mac. The app itself is built and opened only for a release.
 
 | Folder | What is in it |
 |---|---|
