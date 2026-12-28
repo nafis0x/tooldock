@@ -1,6 +1,6 @@
 name: Tests
 
-# Runs for each pull request, and once more after merging it.
+# Runs for each pull request, and once more after merging it. The app itself is built only for a release.
 on:
   pull_request:
   push:
