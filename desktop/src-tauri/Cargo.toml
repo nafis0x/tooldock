@@ -1,6 +1,6 @@
 [package]
 name = "tooldock"
-version = "0.8.0"
+version = "0.8.1"
 description = "ToolDock desktop app"
 license = "Apache-2.0"
 edition = "2024"

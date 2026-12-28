@@ -4,13 +4,17 @@ When something is missing, ToolDock tells your AI. Your AI should then tell you.
 
 | File | It reads | It does not read |
 |---|---|---|
-| **PDF** | Text and tables, with page numbers | Scanned pages, text inside pictures |
+| **PDF** | Text and tables, with page numbers | Scanned pages, text inside pictures. It names these pages |
 | **Word** `.docx` | Text, tables, comments, page headers and footers | Text inside pictures, charts |
 | **Excel** `.xlsx` | Values as Excel shows them, comments, hidden rows and columns | Charts, pictures |
 | **PowerPoint** `.pptx` | Text, tables, notes, comments, diagrams, hidden slides, the numbers of charts | Text inside pictures |
 | **CSV, text, Markdown** | Everything | |
 
 It cannot open old Office files (`.doc`, `.xls`, `.ppt`) or files with a password. Save them as a new file without a password first.
+
+## Bangla, Hindi and similar languages
+
+Many PDFs in these languages store some letters wrongly. You see them correctly on the screen, but a program gets misspelled words. ToolDock repairs what it can and warns your AI, but a search can still miss words. Word, Excel and PowerPoint files do not have this problem.
 
 ## Sizes
 

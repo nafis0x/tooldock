@@ -21,7 +21,7 @@ Tokens are the small pieces of text that an AI reads and that you pay for.
 
 | Job | Without ToolDock | With ToolDock | Saved | Correct? |
 |---|---|---|---|---|
-| PDF with 492 pages, 8 questions | 410,573 | 7,553 | **98%** | 8 of 8 answers found |
+| PDF with 492 pages, 8 questions | 410,573 | 7,721 | **98%** | 8 of 8 answers found |
 | Excel with 4,000 rows, 2 questions | 58,094 | 667 | **99%** | 2 of 2 |
 | Failed build, 3,000 lines | 49,958 | 518 | **99%** | Error found |
 | 2,000 tests, every line | 42,534 | 137 | **99%** | Exact |
@@ -31,7 +31,7 @@ Tokens are the small pieces of text that an AI reads and that you pay for.
 
 These are the 8 questions about the PDF, with the real numbers from the test:
 
-<img src="docs/images/real-test.png" alt="All 8 questions with their tokens. Every answer was found. Together they needed 7,553 tokens, and reading the whole PDF once needs 410,573" width="520">
+<img src="docs/images/real-test.png" alt="All 8 questions with their tokens. Every answer was found. Together they needed 7,721 tokens, and reading the whole PDF once needs 410,573" width="520">
 
 **It helps with big things, not with small ones.** We looked at 24 commands from real work. The 4 with more than 1,000 tokens of output got 80% smaller. The 20 shorter ones got only 4% smaller.
 

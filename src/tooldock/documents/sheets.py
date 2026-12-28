@@ -225,7 +225,8 @@ def show_value(value, look: str = "General") -> str:
         return _show_time(value, look)
     if isinstance(value, int | float):
         return _show_number(value, look)
-    text = " ".join(unicodedata.normalize("NFC", str(value)).split())
+    text = re.sub(r"_x000[9adAD]_", " ", str(value))  # How Excel files store a line break or tab.
+    text = " ".join(unicodedata.normalize("NFC", text).split())
     return text.replace("|", "\\|")
 
 
@@ -250,6 +251,14 @@ def _show_time(value, look: str) -> str:
 
 
 def _show_number(value: float, look: str) -> str:
+    words = _words_only(look)
+    if words:
+        # The parts are for positive, negative and zero. Without the last, zero uses the first.
+        return (
+            words[1]
+            if value < 0 and len(words) > 1
+            else words[-1 if value == 0 and len(words) == 3 else 0]
+        )
     shape = _number_shape(look)
     if shape is None:
         return f"{value:.15g}" if isinstance(value, float) else str(value)
@@ -270,6 +279,14 @@ def _show_number(value: float, look: str) -> str:
             text = whole.zfill(digits) + dot + rest
     sign = "-" if value < 0 else ""
     return f"{sign}{before}{text}{after}".replace("|", "\\|")
+
+
+@lru_cache(maxsize=1000)
+def _words_only(look: str) -> list[str]:
+    """Return the words of a format such as "Yes";"Yes";"No", which shows no number at all."""
+    if not re.fullmatch(r'"[^"]+"(;"[^"]+"){1,2}', look):
+        return []
+    return re.findall(r'"([^"]+)"', look)
 
 
 @lru_cache(maxsize=1000)
@@ -294,6 +311,9 @@ def _number_shape(look: str) -> tuple[str, str, int, int, bool, bool] | None:
     before, after = around[0].lstrip(), around[1].rstrip()
     whole, _, places = digits.partition(".")
     if not digits or digits.endswith(","):  # A comma at the end means thousands or millions.
+        return None
+    # Digits next to the number, as in 0."00", would look like a part of it.
+    if re.match(r"[\d.,]", after) or re.search(r"[\d.,]$", before):
         return None
     if not before and not after and whole.count("0") < 2:
         return None

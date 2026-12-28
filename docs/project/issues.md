@@ -43,6 +43,9 @@ Problems we found while using ToolDock.
 | 35 | The app does not include the licenses of its packages | High | Fixed in v0.8 |
 | 36 | Nobody has opened the Mac or Linux app yet | High | Test again |
 | 37 | After every fix, the AI runs all tests again | High | Fixed in v0.8 |
+| 38 | Excel amounts can look 100 times too big | High | Fixed in v0.8.1 |
+| 39 | Words in Bangla and Hindi PDFs are not found | High | Partly fixed in v0.8.1 |
+| 40 | Pictures next to text in a PDF are left out without a message | High | Fixed in v0.8.1 |
 
 Found on 2026-12-27 in v0.4.0 on Windows 11.
 
@@ -578,6 +581,16 @@ The [analysis](analysis-v1.md) explains these problems. This is how v0.8 fixes t
 
 **Tested with real files:** 64 public Word, Excel and PowerPoint files, made by many programs. 62 were read.
 One was damaged, and one Excel file has settings that our Excel reader does not accept. Both give a clear message.
+
+## 38 to 40. Found with real files before the first release
+
+We tried 6 real PDFs, two of them in Bangla, and 19 Excel files from real work. v0.8.0 was never published because of this.
+
+- **38:** With the number format `0."00"`, ToolDock showed 5 as 500. Now it shows the plain number when a format has digits next to it.
+  Afterwards we compared 30,918 numbers from public and real files. All were right.
+- **39:** These PDFs store some signs in front of their letter. A search for "সিকিউরিটি" found nothing, now it finds the word 12 times.
+  Joined letters are still wrong, because the PDF does not say which letters they are. ToolDock warns about it.
+- **40:** One slide file had text only inside pictures, and ToolDock named 2 of 45 pages. Now it names all pages with large pictures.
 
 # Test by hand
 
