@@ -1,7 +1,6 @@
 name: Tests
 
-# A pull request is tested on Windows and Linux, because GitHub often has no free Mac for a long time.
-# After merging, the tests run on all three.
+# Runs for each pull request, and once more after merging it. The app itself is built only for a release.
 on:
   pull_request:
   push:
@@ -20,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'pull_request' && '["windows-latest", "ubuntu-latest"]' || '["windows-latest", "ubuntu-latest", "macos-latest"]') }}
+        os: [windows-latest, macos-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
