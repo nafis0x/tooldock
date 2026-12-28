@@ -46,6 +46,11 @@ Problems we found while using ToolDock.
 | 38 | Excel amounts can look 100 times too big | High | Fixed in v0.8.1 |
 | 39 | Words in Bangla and Hindi PDFs are not found | High | Partly fixed in v0.8.1 |
 | 40 | Pictures next to text in a PDF are left out without a message | High | Fixed in v0.8.1 |
+| 41 | Home shows a very small amount of money, which looks like ToolDock does not help | Medium | Open |
+| 42 | `git log` loses the newest commits, and `git diff` shows only the end | High | Open |
+| 43 | A short output such as `git status` costs more with ToolDock than without it | Medium | Open |
+| 44 | A search with a whole question finds fewer pages | High | Open |
+| 45 | ToolDock cannot search all documents of a folder at once | Medium | Open |
 
 Found on 2026-12-27 in v0.4.0 on Windows 11.
 
@@ -591,6 +596,26 @@ We tried 6 real PDFs, two of them in Bangla, and 19 Excel files from real work. 
 - **39:** These PDFs store some signs in front of their letter. A search for "সিকিউরিটি" found nothing, now it finds the word 12 times.
   Joined letters are still wrong, because the PDF does not say which letters they are. ToolDock warns about it.
 - **40:** One slide file had text only inside pictures, and ToolDock named 2 of 45 pages. Now it names all pages with large pictures.
+
+## 41. The money on Home looks too small
+
+**Problem:** After the first days, with 27 commands and 3 document requests, Home showed about $0.49. That looks like nothing.
+But the AI had 62% less to read, and that is what helps people with a monthly plan. On a day without work, it can even show a minus.
+
+**Fix:** Make "Your AI had 62% less to read" the big number. Show the money small below it. Show no minus when nothing was done yet.
+
+**Code:** `desktop/src/screens/Home.tsx`
+
+## 42 to 45. Found in the comparison with RTK and pdfctx
+
+The [comparison](comparison.md) has all numbers, and the [plan for version 2](version-2-plan.md) says what we do about it.
+
+- **42:** ToolDock keeps the end of a long output. That is right for a build, but `git log` starts with the newest commit.
+  **Code:** `src/tooldock/terminal_tools.py`, `src/tooldock/terminal/logs.py`
+- **43:** `git status` needs 93 tokens, and 111 with ToolDock, because of the names around the text.
+- **44:** ToolDock searches for every word, also "what" and "the". Without them, it found 16 of 27 pages instead of 12.
+  **Code:** `src/tooldock/documents/search.py`
+- **45:** The AI must know the file first. "Which file talks about late payment?" needs one search for each file.
 
 # Test by hand
 

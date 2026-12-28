@@ -5,6 +5,8 @@ These files are for people who work on ToolDock. To use it, see the [main page](
 | File | What is in it |
 |---|---|
 | [Known issues](issues.md) | Every problem we found, and how it was fixed |
+| [Plan for version 2](version-2-plan.md) | What comes next, and the feedback of users |
+| [Comparison](comparison.md) | ToolDock tested against RTK and pdfctx |
 | [Plan for the beta](beta-release-plan.md) | What must be ready before the first release |
 | [Release a version](releasing.md) | The steps for a new version |
 | [Plan](plan.md) | The structure of the code, the rules and all versions |
