@@ -1,4 +1,3 @@
-- Runs only the tests that failed, so checking a fix is much faster.
-- Shows failures with the same message only once.
-- Reads comments, page headers and hidden parts of Office files, and says what it could not read.
-- Shows percent, money and dates like Excel does.
+- Correct amounts in Excel files that use the number format 0."00". Before, a whole amount could look 100 times too big.
+- Finds many more words in Bangla and Hindi PDFs, and warns when letters are stored wrongly.
+- Names the PDF pages with pictures that could not be read.

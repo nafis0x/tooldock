@@ -11,13 +11,16 @@ from collections import Counter
 from collections.abc import Iterator
 from itertools import pairwise
 
+from tooldock.documents.letters import has_wrong_letters, repair_letters
 from tooldock.documents.office import read_slides, read_word
-from tooldock.documents.parts import Bookmarks, Part, Total, decode, tidy
+from tooldock.documents.parts import Bookmarks, Part, Total, as_ranges, decode, tidy
 from tooldock.documents.sheets import read_csv, read_excel, show_value, table_part
 from tooldock.documents.tables import find_grids
 from tooldock.errors import RESOURCE_LIMIT, UNSUPPORTED_FORMAT, ToolDockError
 
 MAX_PAGES = 2000
+PICTURE_SHARE = 0.08  # Pictures below this part of a page are most likely decoration.
+Picture = tuple[tuple[int, int, int, int], float]
 MAX_UNPACKED_BYTES = 500 * 1024 * 1024
 OFFICE_FOLDERS = {".docx": "word/", ".xlsx": "xl/", ".pptx": "ppt/"}
 # PDFium marks a dash at the end of a line with one of these characters.
@@ -82,8 +85,53 @@ def _pdf(data: bytes) -> Iterator[Part | Bookmarks | Total]:
         raise ToolDockError(RESOURCE_LIMIT, f"The PDF has more than {MAX_PAGES} pages.")
     yield Total(len(document))
     yield Bookmarks(_bookmarks(document))
+    pictures: list[list[Picture]] = []
+    part = None
     for index in range(len(document)):
-        yield _pdf_page(document, index)
+        if part is not None:
+            yield part
+        part, found = _pdf_page(document, index)
+        pictures.append([] if part.state != "ok" or _is_scan(part, found) else found)
+    if part is not None:
+        with_pictures = _pages_with_pictures(pictures)
+        if with_pictures:
+            part.warnings.append(
+                f"Not read: pictures on page{'s' if len(with_pictures) > 1 else ''} "
+                f"{as_ranges(with_pictures)}. "
+                "Text inside them is missing here."
+            )
+        yield part
+
+
+def _pictures(page) -> list[Picture]:
+    """Return the place and the share of the page of each picture."""
+    from pypdfium2 import raw
+
+    width, height = page.get_size()
+    found = []
+    for item in page.get_objects(filter=[raw.FPDF_PAGEOBJ_IMAGE], max_depth=3):
+        left, bottom, right, top = item.get_bounds()
+        left, bottom, right, top = max(left, 0), max(bottom, 0), min(right, width), min(top, height)
+        if right > left and top > bottom:
+            place = (round(left), round(bottom), round(right), round(top))
+            found.append((place, (right - left) * (top - bottom) / (width * height)))
+    return found
+
+
+def _is_scan(part: Part, pictures: list[Picture]) -> bool:
+    """A scan with recognized text shows the same words as a picture, so nothing is missing."""
+    return len(part.text) > 300 and any(share > 0.85 for _, share in pictures)
+
+
+def _pages_with_pictures(pictures: list[list[Picture]]) -> list[int]:
+    """Leave out small pictures, and logos and backgrounds that are the same on many pages."""
+    often = Counter(place for page in pictures for place, _ in set(page))
+    many = max(2, len(pictures) * 0.2)
+    return [
+        number
+        for number, page in enumerate(pictures, 1)
+        if sum(share for place, share in page if often[place] <= many) > PICTURE_SHARE
+    ]
 
 
 def _bookmarks(document) -> list:
@@ -97,25 +145,26 @@ def _bookmarks(document) -> list:
     return items
 
 
-def _pdf_page(document, index: int) -> Part:
+def _pdf_page(document, index: int) -> tuple[Part, list[Picture]]:
     """Read one page. PDFium keeps the spaces and keeps table rows on one line."""
     page = document[index]
     part = Part(index + 1, "")
     text_page = page.get_textpage()
     part.text = _pdf_text(text_page.get_text_range())
     part.text = _with_tables(page, text_page, part.text)
-    _judge_page(part, page)
+    pictures = _pictures(page)
+    _judge_page(part, page, sum(share for _, share in pictures))
     if part.state == "ok":
         part.lines, part.sizes = _notable_lines(text_page)
     text_page.close()
     page.close()
-    return part
+    return part, pictures
 
 
 def _pdf_text(text: str) -> str:
     """Join words that were split at the end of a line. Number ranges keep their dash."""
     text = LINE_END_NUMBER_DASH.sub("-", text)
-    return tidy(LINE_END_DASH.sub("", text))
+    return repair_letters(tidy(LINE_END_DASH.sub("", text)))
 
 
 def _with_tables(page, text_page, plain: str) -> str:
@@ -179,20 +228,12 @@ def _is_real_table(rows: list[list[str]]) -> bool:
     return len(rows) >= 2 and columns >= 2 and sum(map(bool, cells)) >= len(cells) / 2
 
 
-def _judge_page(part: Part, page) -> None:
-    """Decide whether the text on a page can be trusted."""
-    from pypdfium2 import raw
-
+def _judge_page(part: Part, page, covered: float) -> None:
+    """Decide whether the text on a page can be trusted. Pictures cover a part of it."""
     length = len(part.text)
     if length < 50:
-        width, height = page.get_size()
-        objects = list(page.get_objects(max_depth=3))
-        covered = 0.0
-        for item in objects:
-            if item.type == raw.FPDF_PAGEOBJ_IMAGE:
-                left, bottom, right, top = item.get_bounds()
-                covered = max(covered, (right - left) * (top - bottom) / (width * height))
-        if covered > 0.4 or (not length and objects and _shows_something(page)):
+        has_objects = next(iter(page.get_objects(max_depth=3)), None) is not None
+        if covered > 0.4 or (not length and has_objects and _shows_something(page)):
             part.state = "unreadable"
         elif not length:
             part.state = "blank"
@@ -206,6 +247,11 @@ def _judge_page(part: Part, page) -> None:
         part.state = "unreadable"
     elif broken > length * 0.02:
         part.warnings.append("Some characters could not be read because of the PDF's fonts.")
+    if has_wrong_letters(part.text):
+        part.warnings.append(
+            "This PDF stores some letters wrongly, so words are misspelled here and a search can "
+            "miss them. If a search finds nothing, the word can still be there."
+        )
 
 
 def _shows_something(page) -> bool:

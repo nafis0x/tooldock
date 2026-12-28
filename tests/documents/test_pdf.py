@@ -1,8 +1,10 @@
 """PDF text keeps its page numbers, headings and tables."""
 
 import pytest
+from fpdf import FPDF
 
-from tests.documents.samples import pdf
+from tests.documents.samples import pdf, picture
+from tooldock.documents.letters import has_wrong_letters, repair_letters
 
 BODY = ("text", "This agreement describes the work, the price and the delivery dates. " * 8)
 
@@ -227,3 +229,51 @@ def test_no_text_is_lost_between_sections(open_file):
     )
     for n in range(1, 9):
         assert all(text.count(word) == 1 for word in (f"alpha{n}", f"beta{n}", f"gamma{n}"))
+
+
+def test_pictures_next_to_text_are_reported_but_logos_are_not(open_file):
+    document = FPDF()
+    document.set_font("helvetica", size=12)
+    for number in range(1, 7):
+        document.add_page()
+        document.image(picture(), x=0, y=0, w=document.w, h=60)  # The same banner on each page.
+        document.set_y(70)
+        document.multi_cell(0, 6, f"Page {number} explains the plan in detail. " * 5)
+        if number in (2, 5):
+            document.image(picture(), x=20 + number, y=150, w=100, h=80)
+    outline = data(open_file("a.pdf", bytes(document.output()))("document_outline"))
+    assert outline["warnings"][-1] == (
+        "Not read: pictures on pages 2, 5. Text inside them is missing here."
+    )
+
+
+def test_a_scan_with_recognized_text_misses_nothing(open_file):
+    document = FPDF()
+    document.add_page()
+    document.image(picture(), x=0, y=0, w=document.w, h=document.h)
+    document.set_font("helvetica", size=12)
+    document.multi_cell(0, 6, "The text of this scan was recognized. " * 20)
+    outline = data(open_file("a.pdf", bytes(document.output()))("document_outline"))
+    assert not any("Not read" in warning for warning in outline["warnings"])
+
+
+@pytest.mark.parametrize(
+    ("stored", "correct"),
+    [
+        ("িসিকউিরিট", "সিকিউরিটি"),
+        ("ǯযভােব করেত হেব", "ǯযভাবে করতে হবে"),
+        ("বাঁচােনা যায়", "বাঁচানো যায়"),
+        ("िहन्दी िलिप", "हिन्दी लिपि"),
+        # Correct text and other languages stay as they are.
+        ("সিকিউরিটি কি জরুরি?", "সিকিউরিটি কি জরুরি?"),
+        ("हिन्दी लिपि में", "हिन्दी लिपि में"),
+        ("Security, sécurité, ǯ", "Security, sécurité, ǯ"),
+    ],
+)
+def test_bangla_and_hindi_signs_are_put_behind_their_letter(stored, correct):
+    assert repair_letters(stored) == correct
+
+
+def test_missing_joined_letters_are_reported():
+    assert has_wrong_letters("ওয়াডǮেɔস সিকিউরিটি ǯসফ ইɉটলশন ফাইল পারমিসন")
+    assert not has_wrong_letters("ওয়ার্ডপ্রেস সিকিউরিটি সেফ ইন্সটলেশন ফাইল পারমিশন")

@@ -9,7 +9,7 @@ We asked questions about big files and ran long test runs. Tokens are the small 
 
 | Job | Without ToolDock | With ToolDock | Saved | Correct? |
 |---|---|---|---|---|
-| **PDF with 492 pages**, 8 questions | 410,573 | 7,553 | **98%** | 8 of 8 answers found |
+| **PDF with 492 pages**, 8 questions | 410,573 | 7,721 | **98%** | 8 of 8 answers found |
 | **Excel with 4,000 rows**, 2 questions | 58,094 | 667 | **99%** | 2 of 2 |
 | **Word with 300 sections**, 2 questions | 55,223 | 90 | **99%** | 2 of 2 |
 | **PowerPoint with 200 slides**, 2 questions | 19,834 | 202 | **99%** | 2 of 2 |
@@ -66,6 +66,7 @@ It downloads the same public PDF (NIST SP 800-53), makes the other files, asks t
 
 - **Windows:** tested by hand and automatically. Windows shows a warning during the installation, because the app is not signed yet.
 - **Mac and Linux: not tested by hand yet.** All automatic tests pass on both systems, but nobody has used the app there. Please tell us if it works for you.
+- Some PDFs in Bangla, Hindi and similar languages store letters wrongly. ToolDock repairs a part of them and warns your AI, but a search can still miss words.
 - Text inside pictures, scanned pages, and old files such as `.doc` and `.xls` cannot be read yet. ToolDock tells your AI when something is missing.
 - Claude, ChatGPT and Gemini in the browser are experimental.
 - Please report problems and wrong answers under [Issues](https://github.com/nafis0x/tooldock/issues). That helps the most.
