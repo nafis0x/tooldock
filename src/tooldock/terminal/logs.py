@@ -116,12 +116,14 @@ def problem_lines(lines: list[str], limit: int = 10) -> list[dict]:
     return found
 
 
-def excerpt(lines: list[str], start: int, max_tokens: int) -> tuple[str, int | None]:
-    """Return numbered lines that fit, and the line to continue from."""
+def excerpt(
+    lines: list[str], start: int, max_tokens: int, *, numbered: bool = True
+) -> tuple[str, int | None]:
+    """Return the lines that fit, and the line to continue from."""
     shown: list[str] = []
     used = 0
     for number in range(start, len(lines) + 1):
-        text = f"{number}: {lines[number - 1]}"
+        text = f"{number}: {lines[number - 1]}" if numbered else lines[number - 1]
         used += estimate_tokens(text) + 1
         if used > max_tokens and shown:
             return "\n".join(shown), number

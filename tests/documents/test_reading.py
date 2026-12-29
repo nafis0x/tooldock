@@ -82,6 +82,49 @@ def test_partial_words_and_odd_searches(text_file):
     assert call("document_search", query="zzz")["matches"] == []
 
 
+def test_a_whole_question_searches_for_its_important_words(text_file):
+    filler = "What is it that you do? This is the way in which we show what we have. " * 8
+    call = text_file("\n\n".join([filler] * 5 + ["Notice period: 90 days.", filler]))
+    found = call("document_search", query="What is the notice period that we have in this?")
+    assert "Notice period: 90 days." in found["matches"][0]["text"]
+    assert len(found["matches"]) == 1 and "note" not in found
+
+
+@pytest.mark.parametrize("query", ["What is this", "IT", "WHO", "to be or not to be"])
+def test_a_search_can_consist_of_everyday_words(text_file, query):
+    call = text_file("What is this? WHO and IT say: to be or not to be.")
+    assert call("document_search", query=query)["matches"]
+
+
+def test_words_in_capitals_count(text_file):
+    long = "Rules for everyone. " * 40
+    call = text_file(f"{long}\n\nThe IT rules are strict. {'More. ' * 100}\n\n{long}")
+    found = call("document_search", query="rules of the IT")["matches"]
+    assert len(found) == 1 and "IT rules" in found[0]["text"]
+
+
+def test_other_documents_do_not_change_the_order(text_file, client, docs):
+    text = "\n\n".join(
+        [f"Delivery {n}. " + "word " * 150 for n in range(6)] + ["Payment. " + "word " * 150]
+    )
+    call = text_file(text)
+    before = call("document_search", query="delivery payment", max_tokens=20_000)["matches"]
+    assert "Payment" in before[0]["text"]  # This word is rare here.
+    other = text_file("\n\n".join("Payment. " + "word " * 150 for _ in range(60)), "b.txt")
+    assert other("document_search", query="payment")["matches"]
+    assert call("document_search", query="delivery payment", max_tokens=20_000)["matches"] == before
+
+
+def test_every_page_of_a_search_by_letters(text_file):
+    call = text_file("\n\n".join(f"{n} 支払条件は三十日です " + "x " * 330 for n in range(12)))
+    for query in ("条件", "支払条件は"):
+        first = call("document_search", query=query, max_tokens=1000)
+        assert call("document_search", query=query, after=first["next"])["matches"]
+    parts = text_file("\n\n".join(f"{n} supercalifragil " + "x " * 330 for n in range(12)), "c.txt")
+    first = parts("document_search", query="califrag", max_tokens=1000)
+    assert parts("document_search", query="califrag", after=first["next"])["matches"]
+
+
 @pytest.mark.parametrize(
     ("text", "query"),
     [

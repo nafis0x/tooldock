@@ -52,8 +52,8 @@ Each of these needs a test, so that it never gets lost:
 
 | What | Done when | Size |
 |---|---|---|
-| `git log` shows the newest commits first (issue 42) | All 20 commits are there | Small |
-| `git diff` starts with a list of all changed files (issue 42) | The AI sees every file, and can ask for one | Medium |
+| ✅ `git log` shows the newest commits first (issue 42) | All 20 commits are there | Small |
+| ✅ `git diff` starts with a list of all changed files (issue 42) | The AI sees every file, and can ask for one | Medium |
 | A short output never costs more than without ToolDock (issue 43) | `git status` is not above 93 tokens in the same test | Small |
 | Home shows "62% less to read" and not $0.49 (issue 41) | The percent is the big number | Small |
 
@@ -63,7 +63,7 @@ This is the most important step, because a missed page is a wrong answer.
 
 | What | Done when | Size |
 |---|---|---|
-| Leave out words such as "what" and "the" (issue 44) | At least 16 of 27 in the report test, and no other test gets worse | Small |
+| ✅ Leave out words such as "what" and "the" (issue 44). Result: 18 of 27 | At least 16 of 27 in the report test, and no other test gets worse | Small |
 | Search in the rows of a table together with their heading | A question about one number finds its row | Medium |
 | More results when they are weak, fewer when they are clear | Better than pdfctx at 3,000 tokens | Medium |
 | Search all documents of a folder at once (issue 45) | "Which file talks about late payment?" gives file and page | Medium |
@@ -108,7 +108,8 @@ Today the AI has to choose ToolDock, and ToolDock costs 1,288 tokens in each new
 
 | Question | Now | Goal for v1.0 |
 |---|---|---|
-| Right page in the report test, 4,200 tokens | 12 of 27 | 18 of 27 |
+| Right page in the report test, 4,200 tokens | 18 of 27 (v0.8.1: 12) | 18 of 27 |
+| Right page in the second report test, 4,100 tokens | 31 of 43 (v0.8.1: 29) | 35 of 43 |
 | Commands that cost more than without ToolDock | `git status` | None |
 | People who still use it after two weeks | 1 | 5 |
 | Wrong answers that we cannot explain | | 0 |

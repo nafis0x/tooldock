@@ -8,7 +8,7 @@ from pydantic import Field, StringConstraints
 
 from tooldock.errors import APPROVAL_DENIED, INVALID_INPUT, ToolDockError
 from tooldock.permissions.commands import needs_answer, unknown_run
-from tooldock.terminal import reports
+from tooldock.terminal import git, reports
 from tooldock.terminal.failures import (
     current_ids,
     file_of,
@@ -104,6 +104,7 @@ def terminal_run(box, arguments: RunArguments) -> Result:
         time_limit=minutes * 60,
         steps=steps,
         is_script=reports.is_script(arguments.command, place),
+        git=git.reading_command(arguments.command),
         chosen_tests=bool(
             arguments.test_ids or arguments.only_failed or arguments.stop_after_failures
         ),
@@ -314,6 +315,9 @@ def _summary(box, run: dict, max_tokens: int) -> Result:
             return Result(data, _full_size(run), run["id"])
     elif run["status"] == "completed":
         short = _short_answer(lines, bool(result.get("script")), max_tokens)
+        if short is None and result.get("git"):
+            answer = git.shorten(result["git"], lines, max_tokens)
+            short = {"status": "completed", "log_lines": len(lines), **answer}
         if short is not None:
             return Result(
                 {**({"run_id": run["id"]} if "log_lines" in short else {}), **short},

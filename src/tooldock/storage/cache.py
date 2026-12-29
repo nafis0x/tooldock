@@ -17,7 +17,8 @@ VERSION = 3  # Raise this when conversion changes, so old results are rebuilt.
 SILENT_SECONDS = 60  # Another process that is quiet for this long has stopped.
 REMEMBER_FAILURE_SECONDS = 600
 KEEP_UNUSED_SECONDS = 30 * 24 * 3600
-SCHEMA = """
+WORDS = "tokenize = \"porter unicode61 remove_diacritics 2 categories 'L* N* Co Mn Mc'\""
+SCHEMA = f"""
 CREATE TABLE documents (
     id INTEGER PRIMARY KEY,
     folder_id TEXT NOT NULL,
@@ -28,7 +29,7 @@ CREATE TABLE documents (
     updated REAL NOT NULL,
     done_parts INTEGER NOT NULL DEFAULT 0,
     total_parts INTEGER NOT NULL DEFAULT 0,
-    info TEXT NOT NULL DEFAULT '{}',
+    info TEXT NOT NULL DEFAULT '{{}}',
     UNIQUE (folder_id, revision, ending)
 );
 CREATE TABLE sections (
@@ -44,7 +45,7 @@ CREATE TABLE sections (
 );
 CREATE VIRTUAL TABLE excerpts USING fts5(
     text, document_id UNINDEXED, section UNINDEXED, part UNINDEXED,
-    tokenize = "porter unicode61 remove_diacritics 2 categories 'L* N* Co Mn Mc'"
+    {WORDS}
 );
 """
 
@@ -189,27 +190,50 @@ class DocumentCache:
             )
             return "\n\n".join(row["text"] for row in rows)
 
-    def match_words(self, document_id: int, query: str, skip: int, limit: int) -> list[dict]:
-        """Find excerpts with a full-text query, best first."""
-        return self._excerpts(
-            "excerpts MATCH ?", "rank, excerpts.rowid", document_id, query, skip, limit
-        )
+    def match_words(
+        self, document_id: int, queries: list[str], skip: int, limit: int
+    ) -> tuple[list[dict], int | None]:
+        """Find excerpts with the first full-text query that finds any, best first.
+
+        Also returns the place of that query in the list, or None.
+        """
+        with self._open() as db:
+            # How rare a word is decides the order. Only this document may count for that,
+            # so it gets its own small index in memory.
+            db.execute("PRAGMA temp_store = MEMORY")
+            db.execute(f"CREATE VIRTUAL TABLE temp.words USING fts5(text, {WORDS})")
+            db.execute(
+                "INSERT INTO temp.words (rowid, text) "
+                "SELECT rowid, text FROM excerpts WHERE document_id = ?",
+                (document_id,),
+            )
+            for at, query in enumerate(queries):
+                # Ask about the whole result, not this page, so paging never switches queries.
+                found = "SELECT 1 FROM temp.words WHERE words MATCH ? LIMIT 1"
+                if db.execute(found, (query,)).fetchone() is None:
+                    continue
+                rows = db.execute(
+                    "SELECT words.text, excerpts.section, excerpts.part, sections.title "
+                    "FROM temp.words JOIN excerpts ON excerpts.rowid = words.rowid "
+                    "JOIN sections ON sections.document_id = excerpts.document_id "
+                    "AND sections.number = excerpts.section "
+                    "WHERE words MATCH ? ORDER BY words.rank, words.rowid LIMIT ? OFFSET ?",
+                    (query, limit, skip),
+                )
+                return [dict(row) for row in rows], at
+        return [], None
 
     def match_letters(self, document_id: int, query: str, skip: int, limit: int) -> list[dict]:
         """Find excerpts that contain the exact letters, for languages without spaces."""
         safe = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        condition = "excerpts.text LIKE ? ESCAPE '\\'"
-        return self._excerpts(condition, "excerpts.rowid", document_id, f"%{safe}%", skip, limit)
-
-    def _excerpts(self, condition: str, order: str, document_id: int, *values) -> list[dict]:
-        query, skip, limit = values
         with self._open() as db:
             rows = db.execute(
                 "SELECT excerpts.text, excerpts.section, excerpts.part, sections.title "
                 "FROM excerpts JOIN sections ON sections.document_id = excerpts.document_id "
                 "AND sections.number = excerpts.section "
-                f"WHERE {condition} AND excerpts.document_id = ? ORDER BY {order} LIMIT ? OFFSET ?",
-                (query, document_id, limit, skip),
+                "WHERE excerpts.text LIKE ? ESCAPE '\\' AND excerpts.document_id = ? "
+                "ORDER BY excerpts.rowid LIMIT ? OFFSET ?",
+                (f"%{safe}%", document_id, limit, skip),
             )
             return [dict(row) for row in rows]
 

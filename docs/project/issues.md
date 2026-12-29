@@ -47,9 +47,9 @@ Problems we found while using ToolDock.
 | 39 | Words in Bangla and Hindi PDFs are not found | High | Partly fixed in v0.8.1 |
 | 40 | Pictures next to text in a PDF are left out without a message | High | Fixed in v0.8.1 |
 | 41 | Home shows a very small amount of money, which looks like ToolDock does not help | Medium | Open |
-| 42 | `git log` loses the newest commits, and `git diff` shows only the end | High | Open |
+| 42 | `git log` loses the newest commits, and `git diff` shows only the end | High | Fixed, not released yet |
 | 43 | A short output such as `git status` costs more with ToolDock than without it | Medium | Open |
-| 44 | A search with a whole question finds fewer pages | High | Open |
+| 44 | A search with a whole question finds fewer pages | High | Fixed, not released yet |
 | 45 | ToolDock cannot search all documents of a folder at once | Medium | Open |
 
 Found on 2026-12-27 in v0.4.0 on Windows 11.
@@ -610,11 +610,13 @@ But the AI had 62% less to read, and that is what helps people with a monthly pl
 
 The [comparison](comparison.md) has all numbers, and the [plan for version 2](version-2-plan.md) says what we do about it.
 
-- **42:** ToolDock keeps the end of a long output. That is right for a build, but `git log` starts with the newest commit.
-  **Code:** `src/tooldock/terminal_tools.py`, `src/tooldock/terminal/logs.py`
+- **42:** ToolDock kept the end of a long output. That is right for a build, but `git log` starts with the newest commit.
+  **Now:** A long `git log` has one line for each commit, the newest first. A long `git diff` starts with a list of all changed files and the line where each one starts.
+  **Code:** `src/tooldock/terminal/git.py`
 - **43:** `git status` needs 93 tokens, and 111 with ToolDock, because of the names around the text.
-- **44:** ToolDock searches for every word, also "what" and "the". Without them, it found 16 of 27 pages instead of 12.
-  **Code:** `src/tooldock/documents/search.py`
+- **44:** ToolDock searched for every word, also "what" and "the". And other documents changed the order of the results.
+  **Now:** It leaves out everyday words, and only the document itself decides the order. The numbers are in the [comparison](comparison.md).
+  **Code:** `src/tooldock/documents/search.py`, `src/tooldock/storage/cache.py`
 - **45:** The AI must know the file first. "Which file talks about late payment?" needs one search for each file.
 
 # Test by hand

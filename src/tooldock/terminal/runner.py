@@ -61,6 +61,7 @@ class Plan:
     time_limit: float
     steps: list[Step]  # The next step starts only when the one before worked.
     is_script: bool = False  # A script from package.json, such as npm run build.
+    git: str | None = None  # Such as log or diff, whose start matters more than the end.
     chosen_tests: bool = False  # Only some tests, so later runs are not compared with it.
     only_failed: bool = False
 
@@ -196,6 +197,8 @@ class CommandRunner:
             result["log_tokens"] = log.tokens
             if plan.is_script:
                 result["script"] = True
+            if plan.git:
+                result["git"] = plan.git
             if plan.only_failed:
                 result["only_failed"] = True
             self.store.finish(run.id, status, result)

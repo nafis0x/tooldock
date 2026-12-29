@@ -82,6 +82,34 @@ We took every sixth report in the alphabet, so nobody chose them by the result. 
 | Bangla PDF, search for "সিকিউরিটি" | 8 results, none with the word, no warning | Finds the word, and warns about wrong letters |
 | Slides with text only in pictures | No warning | Names the pages it could not read |
 
+## What changed after this test
+
+The tables above show ToolDock 0.8.1. These repairs are done, but not released yet.
+
+**git**, measured again on the same day. There were more commits by then, so the numbers differ from the table above.
+
+| Command | Plain | RTK | ToolDock |
+|---|---|---|---|
+| `git log -20` | 1,142 | 564 | **507**, all 20 commits |
+| `git diff`, 8 files | 4,810 | 4,216 | **536**, all 8 files are named, and the AI can read each one |
+| `git status` | 205 | **85** | 229, not repaired yet |
+
+ToolDock shows the first line of each commit message and the start of the changes. For more, the AI has to ask again.
+
+**Search in company reports.** ToolDock leaves out everyday words, and other documents no longer change the order.
+To be fair, we also tested 43 questions about 20 other reports that we had not used before.
+
+| Test | Tokens for one search, about | Before | After |
+|---|---|---|---|
+| The 27 questions | 1,400 | 9 | **11** |
+| | 4,300 | 13 | **18**, the same as pdfctx |
+| 43 new questions | 1,400 | 16 | **21** |
+| | 4,100 | 29 | **31** |
+
+- "Before" differs by one from the first table, because more documents were in the index. That was the second mistake.
+- Not every question got better. Of the 43 new ones, 2 were found before and are missed now.
+- We did not test pdfctx with the 43 new questions.
+
 ## What this test does not show
 
 - No AI took part. We counted tokens and looked for the answer in the reply. An AI often asks again with better words.
