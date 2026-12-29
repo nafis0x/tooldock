@@ -18,6 +18,7 @@ SILENT_SECONDS = 60  # Another process that is quiet for this long has stopped.
 REMEMBER_FAILURE_SECONDS = 600
 KEEP_UNUSED_SECONDS = 30 * 24 * 3600
 WORDS = "tokenize = \"porter unicode61 remove_diacritics 2 categories 'L* N* Co Mn Mc'\""
+NAME_WEIGHT = 1.0  # How much a word in a file name counts, compared with one in the text.
 SCHEMA = f"""
 CREATE TABLE documents (
     id INTEGER PRIMARY KEY,
@@ -57,11 +58,12 @@ class DocumentCache:
         self.path = path or data_folder() / "cache.db"
 
     @contextmanager
-    def _open(self) -> Iterator[sqlite3.Connection]:
+    def _open(self, *, writes: bool = True) -> Iterator[sqlite3.Connection]:
         db = None
         try:
             db = self._connect()
-            db.execute("BEGIN IMMEDIATE")
+            # A search may take a second. Others can still read during that time.
+            db.execute("BEGIN IMMEDIATE" if writes else "BEGIN")
             yield db
             db.execute("COMMIT")
         except sqlite3.Error as error:
@@ -190,52 +192,78 @@ class DocumentCache:
             )
             return "\n\n".join(row["text"] for row in rows)
 
-    def match_words(
-        self, document_id: int, queries: list[str], skip: int, limit: int
-    ) -> tuple[list[dict], int | None]:
-        """Find excerpts with the first full-text query that finds any, best first.
-
-        Also returns the place of that query in the list, or None.
-        """
+    def ready(self, folder_id: str, revision: str, ending: str) -> dict | None:
+        """Return a finished document, without starting any work."""
         with self._open() as db:
-            # How rare a word is decides the order. Only this document may count for that,
-            # so it gets its own small index in memory.
-            db.execute("PRAGMA temp_store = MEMORY")
-            db.execute(f"CREATE VIRTUAL TABLE temp.words USING fts5(text, {WORDS})")
+            row = self._find(db, folder_id, revision, ending)
+            return _document(row) if row is not None and row["status"] == "ready" else None
+
+    def match_words(
+        self, names: dict[int, str], queries: list[str]
+    ) -> tuple[list[tuple[int, int]], int | None]:
+        """Search documents with the first full-text query that finds anything.
+
+        names has the ID of each document and words that also count as its text, such as its file
+        name. Returns (excerpt, document) IDs, best first, and the place of that query in the list.
+        """
+        with self._open(writes=False) as db:
+            # How rare a word is decides the order. Only these documents may count for that,
+            # so they get their own small index in memory.
+            self._choose(db, names)
             db.execute(
-                "INSERT INTO temp.words (rowid, text) "
-                "SELECT rowid, text FROM excerpts WHERE document_id = ?",
-                (document_id,),
+                f"CREATE VIRTUAL TABLE temp.words USING fts5(text, name, content='', {WORDS})"
+            )
+            db.execute(
+                "INSERT INTO temp.words (rowid, text, name) SELECT excerpts.rowid, text, name "
+                "FROM excerpts JOIN temp.chosen ON chosen.id = excerpts.document_id"
+            )
+            db.execute(
+                "INSERT INTO temp.words (words, rank) VALUES ('rank', ?)",
+                (f"bm25(1.0, {NAME_WEIGHT})",),
             )
             for at, query in enumerate(queries):
-                # Ask about the whole result, not this page, so paging never switches queries.
-                found = "SELECT 1 FROM temp.words WHERE words MATCH ? LIMIT 1"
-                if db.execute(found, (query,)).fetchone() is None:
-                    continue
-                rows = db.execute(
-                    "SELECT words.text, excerpts.section, excerpts.part, sections.title "
-                    "FROM temp.words JOIN excerpts ON excerpts.rowid = words.rowid "
-                    "JOIN sections ON sections.document_id = excerpts.document_id "
-                    "AND sections.number = excerpts.section "
-                    "WHERE words MATCH ? ORDER BY words.rank, words.rowid LIMIT ? OFFSET ?",
-                    (query, limit, skip),
-                )
-                return [dict(row) for row in rows], at
+                found = db.execute(
+                    "SELECT words.rowid, excerpts.document_id FROM temp.words "
+                    "JOIN excerpts ON excerpts.rowid = words.rowid WHERE words MATCH ? "
+                    "ORDER BY words.rank, words.rowid",
+                    (query,),
+                ).fetchall()
+                if found:
+                    return [tuple(row) for row in found], at
         return [], None
 
-    def match_letters(self, document_id: int, query: str, skip: int, limit: int) -> list[dict]:
+    def match_letters(self, names: dict[int, str], query: str) -> list[tuple[int, int]]:
         """Find excerpts that contain the exact letters, for languages without spaces."""
         safe = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-        with self._open() as db:
+        with self._open(writes=False) as db:
+            self._choose(db, names)
             rows = db.execute(
-                "SELECT excerpts.text, excerpts.section, excerpts.part, sections.title "
-                "FROM excerpts JOIN sections ON sections.document_id = excerpts.document_id "
-                "AND sections.number = excerpts.section "
-                "WHERE excerpts.text LIKE ? ESCAPE '\\' AND excerpts.document_id = ? "
-                "ORDER BY excerpts.rowid LIMIT ? OFFSET ?",
-                (f"%{safe}%", document_id, limit, skip),
+                "SELECT excerpts.rowid, document_id FROM excerpts "
+                "JOIN temp.chosen ON chosen.id = document_id "
+                "WHERE text LIKE ? ESCAPE '\\' ORDER BY excerpts.rowid",
+                (f"%{safe}%",),
             )
-            return [dict(row) for row in rows]
+            return [tuple(row) for row in rows]
+
+    def excerpts(self, found: list[tuple[int, int]]) -> list[dict]:
+        """Return the text and the place of some search results, in the same order."""
+        with self._open(writes=False) as db:
+            rows = [
+                db.execute(
+                    "SELECT excerpts.document_id, excerpts.text, section, part, title FROM excerpts "
+                    "JOIN sections ON sections.document_id = excerpts.document_id "
+                    "AND sections.number = excerpts.section "
+                    "WHERE excerpts.rowid = ? AND excerpts.document_id = ?",
+                    ids,
+                ).fetchone()
+                for ids in found
+            ]
+        return [dict(row) for row in rows if row is not None]
+
+    def _choose(self, db: sqlite3.Connection, names: dict[int, str]) -> None:
+        db.execute("PRAGMA temp_store = MEMORY")
+        db.execute("CREATE TABLE temp.chosen (id INTEGER PRIMARY KEY, name TEXT NOT NULL)")
+        db.executemany("INSERT INTO temp.chosen VALUES (?, ?)", names.items())
 
     # Cleaning up
 

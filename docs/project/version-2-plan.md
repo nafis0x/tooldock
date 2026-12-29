@@ -66,7 +66,7 @@ This is the most important step, because a missed page is a wrong answer.
 | ✅ Leave out words such as "what" and "the" (issue 44). Result: 18 of 27 | At least 16 of 27 in the report test, and no other test gets worse | Small |
 | Search in the rows of a table together with their heading | A question about one number finds its row | Medium |
 | More results when they are weak, fewer when they are clear | Better than pdfctx at 3,000 tokens | Medium |
-| Search all documents of a folder at once (issue 45) | "Which file talks about late payment?" gives file and page | Medium |
+| ✅ Search all documents of a folder at once (issue 45) | "Which file talks about late payment?" gives file and page | Medium |
 
 **Be careful:** we must not tune ToolDock only for these 27 questions. We improve it with one part of the reports and check it with another part that we never looked at.
 

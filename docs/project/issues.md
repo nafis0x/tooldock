@@ -50,7 +50,7 @@ Problems we found while using ToolDock.
 | 42 | `git log` loses the newest commits, and `git diff` shows only the end | High | Fixed, not released yet |
 | 43 | A short output such as `git status` costs more with ToolDock than without it | Medium | Fixed, not released yet |
 | 44 | A search with a whole question finds fewer pages | High | Fixed, not released yet |
-| 45 | ToolDock cannot search all documents of a folder at once | Medium | Open |
+| 45 | ToolDock cannot search all documents of a folder at once | Medium | Fixed, not released yet |
 
 Found on 2026-12-27 in v0.4.0 on Windows 11.
 
@@ -619,7 +619,10 @@ The [comparison](comparison.md) has all numbers, and the [plan for version 2](ve
 - **44:** ToolDock searched for every word, also "what" and "the". And other documents changed the order of the results.
   **Now:** It leaves out everyday words, and only the document itself decides the order. The numbers are in the [comparison](comparison.md).
   **Code:** `src/tooldock/documents/search.py`, `src/tooldock/storage/cache.py`
-- **45:** The AI must know the file first. "Which file talks about late payment?" needs one search for each file.
+- **45:** The AI had to know the file first. "Which file talks about late payment?" needed one search for each file.
+  **Now:** Without a file, the search looks in all documents of the folder, or of a subfolder. Words in the file name count too. Files that could not be searched are named.
+  **Still open:** A folder with more than 500 documents must be searched one subfolder at a time.
+  **Code:** `get_many` in `src/tooldock/documents/index.py`, `search_many` in `src/tooldock/documents/reader.py`
 
 # Test by hand
 

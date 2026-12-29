@@ -8,6 +8,8 @@ from tooldock.documents.parts import Part
 from tooldock.tokens import estimate_tokens
 
 PLACES = {".pdf": "page", ".pptx": "slide", ".xlsx": "sheet"}
+GUESSED_HEADINGS = "Headings were guessed from letter size."
+NO_HEADINGS = "No headings were found, so sections are pages."
 PART_LENGTH = 4000
 MARKDOWN_HEADING = re.compile(r"^(#{1,6}) +(.+?)#*$")
 
@@ -105,13 +107,13 @@ def _pdf_sections(parts: list[Part], bookmarks: list) -> tuple[list[Section], li
     too_few = len(from_bookmarks) < max(2, len(parts) / 20)
     if too_few and len(from_letters) > len(from_bookmarks):
         starts = from_letters
-        warnings.append("Headings were guessed from letter size.")
+        warnings.append(GUESSED_HEADINGS)
     if not starts:
         starts = [
             Start(part.number, 0, f"Page {part.number}: {_first_words(part.text)}", 1)
             for part in parts
         ]
-        warnings.append("No headings were found, so sections are pages.")
+        warnings.append(NO_HEADINGS)
     return _cut(parts, starts, "Page"), warnings
 
 

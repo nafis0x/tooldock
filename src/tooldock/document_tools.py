@@ -1,5 +1,6 @@
 """The tools for finding and reading documents."""
 
+import time
 from pathlib import PurePosixPath
 from typing import Annotated
 
@@ -12,6 +13,7 @@ from tooldock.system.program import is_desktop_app
 from tooldock.tool_base import Arguments, Result, Tool, Workspace
 
 DOCUMENT_ENDINGS = (".pdf", ".docx", ".xlsx", ".pptx", ".csv", ".txt", ".md")
+MAX_DOCUMENTS = 500  # In one search.
 FilePath = Annotated[str, Field(description="File path from workspace_list")]
 
 
@@ -34,7 +36,9 @@ class OutlineArguments(DocumentArguments):
     max_tokens: int = Field(2000, ge=200, le=20_000)
 
 
-class SearchArguments(DocumentArguments):
+class SearchArguments(Arguments):
+    workspace_id: Workspace
+    path: str = Field("", description="File or subfolder. Leave out for all")
     query: str = Field(min_length=1, max_length=500, description="A few important words")
     after: int = Field(0, ge=0, description="The next value from the previous page")
     max_tokens: int = Field(1500, ge=200, le=20_000)
@@ -47,7 +51,7 @@ class SectionArguments(DocumentArguments):
     max_tokens: int = Field(4000, ge=200, le=20_000)
 
 
-def _open_document(box, arguments: DocumentArguments) -> Document:
+def _open_document(box, arguments: DocumentArguments | SearchArguments) -> Document:
     """Check permission, then return the converted document."""
     ending = PurePosixPath(arguments.path.replace("\\", "/")).suffix.lower()
     file = box.permissions.resolve_read(box.connection_id, arguments.workspace_id, arguments.path)
@@ -100,9 +104,41 @@ def document_outline(box, arguments: OutlineArguments) -> Result:
 
 
 def document_search(box, arguments: SearchArguments) -> Result:
+    place = _folder_to_search(box, arguments)
+    if place is not None:
+        return _search_folder(box, arguments, *place)
     document = _open_document(box, arguments)
     data = box.reader.search(document, arguments.query, arguments.after, arguments.max_tokens)
     return _with_size(document, data)
+
+
+def _folder_to_search(box, arguments: SearchArguments) -> tuple | None:
+    """Return the allowed folder and the place in it, or None when path is a file."""
+    if arguments.path.lower().endswith(DOCUMENT_ENDINGS):
+        return None
+    folder = box.permissions.find_folder(box.connection_id, arguments.workspace_id)
+    try:
+        return folder, box.permissions.resolve_subfolder(folder, arguments.path)
+    except ToolDockError:
+        return None  # Opening it as a file explains the problem.
+
+
+def _search_folder(box, arguments: SearchArguments, folder, start) -> Result:
+    deadline = time.monotonic() + box.index.wait_seconds
+    listed, following = list_files(
+        folder, start, pattern="*", endings=DOCUMENT_ENDINGS, after="", limit=MAX_DOCUMENTS
+    )
+
+    def read(path: str):
+        return box.permissions.resolve_read(box.connection_id, folder.id, path)
+
+    many = box.index.get_many(folder.id, folder.path, list(listed), read, deadline)
+    data = box.reader.search_many(many, arguments.query, arguments.after, arguments.max_tokens)
+    if following is not None:
+        data["more_documents"] = "This folder has more. Search its subfolders one by one."
+    best = many.ready[data["files"][0]["path"]] if data["files"] else None
+    # Only the best document counts for the savings. Nobody would read a whole folder.
+    return Result(data, (best.revision, best.info["tokens"]) if best else None)
 
 
 def document_read_section(box, arguments: SectionArguments) -> Result:
@@ -138,8 +174,8 @@ DOCUMENT_TOOLS = (
     ),
     Tool(
         "document_search",
-        "Find text in one document. Returns short excerpts with page numbers. "
-        "Often enough to answer without reading more.",
+        "Find text in one document or in all documents of a folder. "
+        "Returns short excerpts with pages.",
         SearchArguments,
         document_search,
         read_only=True,

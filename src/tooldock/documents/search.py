@@ -9,6 +9,7 @@ NO_SPACES_BETWEEN_WORDS = re.compile(
     "[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u9fff]"
 )
 
+SOME_WORDS = "No excerpt has all the words. These have some of them."
 # Everyday English words. This must stay a general list and not follow our own test questions.
 EVERYDAY_WORDS = """
     a an the this that these those there here
@@ -24,22 +25,19 @@ FILLER = set(EVERYDAY_WORDS.split())
 
 
 def find_excerpts(
-    cache: DocumentCache, document_id: int, query: str, skip: int, limit: int
-) -> tuple[list[dict], str | None]:
-    """Return matching excerpts, best first, and a note if the search had to be loosened."""
+    cache: DocumentCache, names: dict[int, str], query: str
+) -> tuple[list[tuple[int, int]], str | None]:
+    """Return (excerpt, document) IDs, best first, and a note if the search had to be loosened."""
     query = unicodedata.normalize("NFC", " ".join(query.split()))
     if NO_SPACES_BETWEEN_WORDS.search(query):
-        return cache.match_letters(document_id, query, skip, limit), None
+        return cache.match_letters(names, query), None
     words = _important_words(query)
     if words:
         quoted = [f'"{word}"' for word in words]
-        queries = [" AND ".join(quoted), " OR ".join(quoted)]
-        rows, used = cache.match_words(document_id, queries, skip, limit)
-        if used == 1:
-            return rows, "No excerpt has all the words. These have some of them."
-        if used == 0:
-            return rows, None
-    return cache.match_letters(document_id, query, skip, limit), None
+        found, used = cache.match_words(names, [" AND ".join(quoted), " OR ".join(quoted)])
+        if found:
+            return found, SOME_WORDS if used == 1 else None
+    return cache.match_letters(names, query), None
 
 
 def _important_words(query: str) -> list[str]:

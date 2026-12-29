@@ -178,7 +178,7 @@ def test_document_use_is_shown_without_the_name(window, client, docs):
     workspace = client.allow(docs)
     client.data("document_search", workspace_id=workspace, path="merger-plan.txt", query="bluebird")
     (shown,) = window.data("recent_runs")["runs"]
-    assert shown["status"] == "document" and shown["command"] == "Searched a document"
+    assert shown["status"] == "document" and shown["command"] == "Searched documents"
     assert shown["full_tokens"] > shown["sent_tokens"] > 0
     assert "merger" not in json.dumps(window.data("recent_runs"))
 

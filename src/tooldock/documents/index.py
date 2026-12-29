@@ -6,13 +6,23 @@ import queue
 import secrets
 import threading
 import time
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path, PurePosixPath
 
 from tooldock.documents.outline import build_sections, split_text
 from tooldock.documents.parts import Part
-from tooldock.errors import INTERNAL_ERROR, RESOURCE_LIMIT, UNSUPPORTED_FORMAT, ToolDockError
+from tooldock.errors import (
+    FILE_UNAVAILABLE,
+    INTERNAL_ERROR,
+    RESOURCE_LIMIT,
+    UNSUPPORTED_FORMAT,
+    ToolDockError,
+)
+from tooldock.permissions.folders import OpenedFile
 from tooldock.storage.cache import DocumentCache
 from tooldock.system.log import log_error
+from tooldock.system.paths import long_path
 from tooldock.system.processes import LimitedProcess
 from tooldock.system.program import own_command
 
@@ -21,6 +31,9 @@ MAX_CONVERT_SECONDS = 900
 MAX_MEMORY_MB = 2000
 MAX_OUTPUT_BYTES = 200 * 1024 * 1024
 EXCERPT_LENGTH = 700
+PREPARED_AT_ONCE = 3  # One more than can be converted at a time, so there is no pause.
+# Windows sets these when a file is only in OneDrive or a similar service.
+ONLY_ONLINE = 0x1000 | 0x400000
 
 
 @dataclass
@@ -42,6 +55,15 @@ class StillConverting(Exception):
         self.total = total
 
 
+@dataclass
+class ManyDocuments:
+    """The documents of a folder, by their path."""
+
+    ready: dict[str, Document] = field(default_factory=dict)
+    failed: dict[str, str] = field(default_factory=dict)  # Why each one cannot be read.
+    waiting: int = 0
+
+
 class DocumentIndex:
     """Shared by all calls from one AI app."""
 
@@ -50,18 +72,15 @@ class DocumentIndex:
         self.wait_seconds = wait_seconds
         self._owner = f"{os.getpid()}-{secrets.token_hex(4)}"
         self._slots = threading.BoundedSemaphore(2)
+        self._revisions: dict[tuple[str, str], tuple] = {}  # So a file is not read each time.
 
     def get(self, folder_id: str, data: bytes, revision: str, ending: str) -> Document:
         """Return a ready document, or raise StillConverting after the waiting time."""
         deadline = time.monotonic() + self.wait_seconds
         pause = 0.05
         while True:
-            row = self.cache.claim(folder_id, revision, ending, self._owner)
-            if row["claimed"]:
-                threading.Thread(
-                    target=self._convert, args=(row["id"], data, ending), daemon=True
-                ).start()
-            elif row["status"] == "ready":
+            row = self._claim(folder_id, data, revision, ending)
+            if row["status"] == "ready":
                 return Document(row["id"], revision, ending, row["info"])
             elif row["status"] == "failed":
                 raise ToolDockError(**row["info"])
@@ -69,6 +88,86 @@ class DocumentIndex:
                 raise StillConverting(row["done_parts"], row["total_parts"])
             time.sleep(pause)
             pause = min(pause * 1.5, 0.5)
+
+    def get_many(
+        self,
+        folder_id: str,
+        root: Path,
+        paths: list[str],
+        read: Callable[[str], OpenedFile],
+        deadline: float,
+    ) -> ManyDocuments:
+        """Return the documents that are ready before the deadline, and prepare the others."""
+        found = ManyDocuments()
+        missing: list[tuple[int, str]] = []
+        for path in paths:
+            if time.monotonic() > deadline:
+                found.waiting += 1
+                continue
+            try:
+                size, revision = self._revision(folder_id, root, path, read)
+            except ToolDockError as error:
+                found.failed[path] = error.message
+                continue
+            row = self.cache.ready(folder_id, revision, _ending(path))
+            if row is None:
+                missing.append((size, path))
+            else:
+                found.ready[path] = Document(row["id"], revision, _ending(path), row["info"])
+        # Small files first, so that most of the folder is ready soon.
+        missing.sort(reverse=True)
+        active: dict[str, OpenedFile] = {}
+        while (missing or active) and time.monotonic() < deadline:
+            while missing and len(active) < PREPARED_AT_ONCE:
+                _, path = missing.pop()
+                try:
+                    active[path] = read(path)
+                except ToolDockError as error:
+                    found.failed[path] = error.message
+            for path, file in list(active.items()):
+                row = self._claim(folder_id, file.data, file.revision, _ending(path))
+                if row["status"] == "ready":
+                    found.ready[path] = Document(
+                        row["id"], file.revision, _ending(path), row["info"]
+                    )
+                elif row["status"] == "failed":
+                    found.failed[path] = row["info"]["message"]
+                else:
+                    continue
+                del active[path]
+            if active:
+                time.sleep(0.1)
+        found.waiting += len(missing) + len(active)
+        return found
+
+    def _revision(
+        self, folder_id: str, root: Path, path: str, read: Callable[[str], OpenedFile]
+    ) -> tuple[int, str]:
+        """Return the size and revision of a file, reading it only when it changed."""
+        try:
+            about = os.stat(long_path(root / path))
+        except OSError:
+            about = None  # Reading it gives the right error.
+        if about is not None and getattr(about, "st_file_attributes", 0) & ONLY_ONLINE:
+            raise ToolDockError(
+                FILE_UNAVAILABLE, "This file is only online. Search it alone to download it."
+            )
+        state = (about.st_size, about.st_mtime_ns) if about else None
+        known = self._revisions.get((folder_id, path))
+        if known is None or state is None or known[0] != state:
+            file = read(path)
+            known = (state, len(file.data), file.revision)
+            self._revisions[(folder_id, path)] = known
+        return known[1], known[2]
+
+    def _claim(self, folder_id: str, data: bytes, revision: str, ending: str) -> dict:
+        """Return the state of a document. Start converting it if nobody has."""
+        row = self.cache.claim(folder_id, revision, ending, self._owner)
+        if row["claimed"]:
+            threading.Thread(
+                target=self._convert, args=(row["id"], data, ending), daemon=True
+            ).start()
+        return row
 
     def _convert(self, document_id: int, data: bytes, ending: str) -> None:
         """Convert in the background and save the result, or save why it failed."""
@@ -150,6 +249,10 @@ class DocumentIndex:
                 if len(parts) < total:
                     raise ToolDockError(UNSUPPORTED_FORMAT, "The document is damaged.")
                 return parts, bookmarks
+
+
+def _ending(path: str) -> str:
+    return PurePosixPath(path).suffix.lower()
 
 
 def _feed(worker: LimitedProcess, data: bytes) -> None:

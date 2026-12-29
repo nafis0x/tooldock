@@ -112,6 +112,17 @@ To be fair, we also tested 43 questions about 20 other reports that we had not u
 - Not every question got better. Of the 43 new ones, 2 were found before and are missed now.
 - We did not test pdfctx with the 43 new questions.
 
+**Search in all documents at once.** The same questions, but nobody says which file to look in. About 1,400 tokens and half a second for each search.
+
+| | 14 reports, 27 questions | 20 reports, 43 questions |
+|---|---|---|
+| The right file is in the answer | 26 | 38 |
+| The right file comes first | 17 | 16 |
+| The right page is in the answer | 5 | 8 |
+
+So this search is good for finding the **file**. For the page, the AI should then search that file alone, and the answer tells it to do that.
+ToolDock does not accept questions with more than 500 letters. They count as not found here. We did not compare this with pdfctx.
+
 ## What this test does not show
 
 - No AI took part. We counted tokens and looked for the answer in the reply. An AI often asks again with better words.

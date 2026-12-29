@@ -47,7 +47,7 @@ const run = (id: string, command: string, status: Run["status"], ago: number, mo
 let runs: Run[] = empty ? [] : [
   run("run-1", "npm run dev", "running", 60, { seconds: null, exit_code: null }),
   run("run-2", "npm test", "failed", 300, { tests: { outcome: "failed", total: 214, passed: 196, failed: 18, skipped: 0, since_last_run: { fixed: 2, new_failures: 1, still_failing: 17 } } }),
-  run("run-6", "Searched a document", "document", 900, { seconds: null, exit_code: null, full_tokens: 10723, sent_tokens: 164 }),
+  run("run-6", "Searched documents", "document", 900, { seconds: null, exit_code: null, full_tokens: 10723, sent_tokens: 164 }),
   run("run-7", "npm publish", "blocked", 1500, { seconds: null, exit_code: null, full_tokens: null, sent_tokens: null }),
   run("run-3", "npm run build", "completed", 4000, { seconds: 38.5, full_tokens: 177, sent_tokens: 160 }),
   run("run-8", "npx playwright test", "completed", 5000, { seconds: 551, full_tokens: 10149, sent_tokens: 110, tests: { outcome: "passed", total: 20, passed: 20, failed: 0, skipped: 0, slowest: [{ test_id: "tests/campaign.spec.ts:11 > plays every level", seconds: 456 }] } }),

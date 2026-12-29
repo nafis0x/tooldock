@@ -10,7 +10,7 @@ RECORDING_SETTING = "record_usage"
 # What Activity shows for each document tool. Names of documents are never saved.
 DOCUMENT_USES = {
     "document_outline": "Looked at a document's sections",
-    "document_search": "Searched a document",
+    "document_search": "Searched documents",
     "document_read_section": "Read part of a document",
 }
 

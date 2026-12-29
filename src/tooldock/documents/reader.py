@@ -1,10 +1,11 @@
 """What an AI can do with a document: see its outline, search it, read a section or export it."""
 
 import re
+from collections import Counter
 from pathlib import Path
 
-from tooldock.documents.index import Document
-from tooldock.documents.outline import PLACES
+from tooldock.documents.index import Document, ManyDocuments
+from tooldock.documents.outline import GUESSED_HEADINGS, NO_HEADINGS, PLACES
 from tooldock.documents.parts import as_ranges
 from tooldock.documents.search import find_excerpts
 from tooldock.errors import FILE_UNAVAILABLE, INVALID_INPUT, STALE_SOURCE, ToolDockError
@@ -13,6 +14,9 @@ from tooldock.tokens import cut_to_tokens, estimate_tokens
 
 SHORT_REVISION = 12
 SHOWN_WARNINGS = 5
+MOST_MATCHES = 50
+MATCHES_FOR_EACH_FILE = 2  # In a search over many documents.
+NAMES_TOKENS = 60
 
 
 class DocumentReader:
@@ -43,22 +47,91 @@ class DocumentReader:
     def search(self, document: Document, query: str, after: int, max_tokens: int) -> dict:
         """Return the best excerpts that fit in the limit."""
         data = self._about(document)
-        rows, note = find_excerpts(self.cache, document.id, query, after, 51)
+        found, note = find_excerpts(self.cache, {document.id: ""}, query)
         if note:
             data["note"] = note
         matches: list[dict] = []
         used = estimate_tokens(str(data))
-        for row in rows:
-            match = {"section_id": f"s{row['section']}", "heading": row["title"]}
-            match |= self._place(document, row["part"], row["part"])
-            match["text"] = row["text"]
+        for row in self.cache.excerpts(found[after : after + MOST_MATCHES + 1]):
+            match = self._match(document, row)
             used += estimate_tokens(str(match))
-            if matches and used > max_tokens or len(matches) == 50:
+            if matches and used > max_tokens or len(matches) == MOST_MATCHES:
                 data["next"] = after + len(matches)
                 break
             matches.append(match)
         data["matches"] = matches
         return data
+
+    def search_many(self, many: ManyDocuments, query: str, after: int, max_tokens: int) -> dict:
+        """Return the best excerpts of all documents, and the names of others that match."""
+        paths: dict[int, list[str]] = {}
+        for path, document in many.ready.items():  # Two equal files are one document.
+            paths.setdefault(document.id, []).append(path)
+        names = {number: " ".join(same) for number, same in paths.items()}
+        found, note = find_excerpts(self.cache, names, query)
+        data: dict = {"documents_searched": len(many.ready)}
+        if many.waiting:
+            data["not_ready"] = many.waiting
+            data["message"] = (
+                "Some documents are still being prepared. Search again to include them."
+            )
+        if note:
+            data["note"] = f"{note} Search the best file alone to find more in it."
+        self._add_unread(data, many)
+        counts = Counter(number for _, number in found)
+        # One long document must not hide the others, so its other matches come at the end.
+        shown: Counter = Counter()
+        chosen, later = [], []
+        for ids in found:
+            shown[ids[1]] += 1
+            (chosen if shown[ids[1]] <= MATCHES_FOR_EACH_FILE else later).append(ids)
+        chosen += later
+        files: dict[int, dict] = {}
+        used = estimate_tokens(str(data))
+        # Leave room for the names of the other files.
+        limit = max_tokens if note else max_tokens * 7 // 8
+        rows = self.cache.excerpts(chosen[after : after + MOST_MATCHES + 1])
+        for matches, row in enumerate(rows):
+            number = row["document_id"]
+            document = many.ready[paths[number][0]]
+            match = self._match(document, row)
+            file = files.get(number)
+            if file is None:
+                file = {"path": paths[number][0], "revision": document.revision[:SHORT_REVISION]}
+                _add_names(file, "same_file", paths[number][1:], NAMES_TOKENS)
+                if counts[number] > MATCHES_FOR_EACH_FILE and not note:
+                    file["all_matches"] = counts[number]
+                used += estimate_tokens(str(file))
+                file["matches"] = []
+            used += estimate_tokens(str(match))
+            if matches and used > limit or matches == MOST_MATCHES:
+                data["next"] = after + matches
+                break
+            files[number] = file
+            file["matches"].append(match)
+        data["files"] = list(files.values())
+        if not note and not after:  # With only some of the words, almost every file would match.
+            others = [paths[number][0] for number in counts if number not in files]
+            _add_names(data, "also_in", others, max(max_tokens // 8, 50))
+        return data
+
+    def _add_unread(self, data: dict, many: ManyDocuments) -> None:
+        """Name everything that this search could not see."""
+        failed = [f"{path}: {message}" for path, message in many.failed.items()]
+        _add_names(data, "not_searched", failed, NAMES_TOKENS)
+        partly = [
+            path
+            for path, document in many.ready.items()
+            if document.info["unreadable"]
+            or set(document.info["warnings"]) - {GUESSED_HEADINGS, NO_HEADINGS}
+        ]
+        _add_names(data, "partly_unreadable", partly, NAMES_TOKENS)
+
+    def _match(self, document: Document, row: dict) -> dict:
+        match = {"section_id": f"s{row['section']}", "heading": row["title"]}
+        match |= self._place(document, row["part"], row["part"])
+        match["text"] = row["text"]
+        return match
 
     def read_section(
         self, document: Document, section_id: str, revision: str, after: int, max_tokens: int
@@ -140,6 +213,19 @@ class DocumentReader:
         if place is None:
             return {}
         return {place: first} if first == last else {f"{place}s": f"{first}-{last}"}
+
+
+def _add_names(data: dict, key: str, names: list[str], max_tokens: int) -> None:
+    """Add the names that fit, and say how many more there are."""
+    if not names:
+        return
+    used = 0
+    for at, name in enumerate(names):
+        used += estimate_tokens(name) + 1
+        if used > max_tokens and at:
+            data[key] = [*names[:at], f"and {len(names) - at} more"]
+            return
+    data[key] = names
 
 
 def _export_problem() -> ToolDockError:
