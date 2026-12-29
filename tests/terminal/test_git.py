@@ -70,6 +70,14 @@ def test_a_short_answer_of_git_is_complete(terminal, git):  # noqa: F811
     assert "With a second line" in shown["output"] and "commits" not in shown
 
 
+@needs_git
+def test_git_status_without_advice(terminal, git, docs):  # noqa: F811
+    (docs / "new (use me).txt").write_text("x")
+    text = terminal.run(["git", "status"])["output"]
+    assert "new (use me).txt" in text and "nothing added to commit" in text
+    assert '(use "git' not in text and "\n\n" in text
+
+
 def test_special_files_in_a_diff():
     diff = """diff --git a/a b/a b
 new file mode 100644

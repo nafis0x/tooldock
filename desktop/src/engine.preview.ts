@@ -110,12 +110,13 @@ const actions: Record<string, (args: any) => unknown> = {
   delete_run: ({ run_id }) => ((runs = runs.filter((item) => item.id !== run_id)), {}),
   clear_runs: () => ((runs = runs.filter((item) => item.status === "running")), {}),
   usage: ({ period, when }) => {
-    const all = bars(period, when);
+    const quiet = new URLSearchParams(location.search).has("quiet"); // Connected, but no work yet.
+    const all = quiet ? {} : bars(period, when);
     const full = Object.values(all).reduce((sum, bar) => sum + bar.full, 0);
     const loss = new URLSearchParams(location.search).has("loss");
     const sent = loss ? full + 6201 : Object.values(all).reduce((sum, bar) => sum + bar.sent, 0);
-    const documents = { requests: 41, full_tokens: Math.round(full * 0.6), sent_tokens: Math.round(sent * 0.3) };
-    const commands = { finished: 58, seconds: 4123, full_tokens: full - documents.full_tokens, sent_tokens: Math.round(sent * 0.4) };
+    const documents = { requests: quiet ? 0 : 41, full_tokens: Math.round(full * 0.6), sent_tokens: Math.round(sent * 0.3) };
+    const commands = { finished: quiet ? 0 : 58, seconds: 4123, full_tokens: full - documents.full_tokens, sent_tokens: Math.round(sent * 0.4) };
     return { documents, commands, other_tokens: sent - documents.sent_tokens - commands.sent_tokens, price: state.price,
       saved_dollars: ((full - sent) * state.price.dollars) / 1e6, full_tokens: full, sent_tokens: sent, saved_tokens: full - sent, saved_percent: full ? Math.round((100 * (full - sent)) / full) : null, bars: all,
       apps: empty ? [] : [{ title: "Claude Code", calls: 312, sent_tokens: sent - 9000, full_tokens: full - 40000 }, { title: "VS Code chat", calls: 48, sent_tokens: 9000, full_tokens: 40000 }] };

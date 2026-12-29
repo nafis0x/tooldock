@@ -11,6 +11,7 @@ import pytest
 from tests.terminal.helpers import terminal  # noqa: F401 - shared fixture
 from tooldock import terminal_tools
 from tooldock.cli import main
+from tooldock.tools import to_text
 from tooldock.usage.report import usage_report
 
 windows_only = pytest.mark.skipif(sys.platform != "win32", reason="Windows behavior")
@@ -332,6 +333,19 @@ def test_short_output_costs_almost_nothing(terminal):  # noqa: F811
     assert short == {"status": "completed", "output": "one\n\ntwo"}
     run = terminal.client.box.runs.recent(1)[0]
     assert run["sent_tokens"] > 0  # Activity still knows what it cost.
+
+
+def test_a_complete_short_output_looks_like_in_a_terminal(terminal):  # noqa: F811
+    good = terminal.request([sys.executable, "-c", "print('\"one\"'); print('two')"])
+    assert to_text(good) == '"one"\ntwo'
+    run = terminal.client.box.runs.recent(1)[0]
+    # It never costs more than without ToolDock.
+    assert run["sent_tokens"] <= run["result"]["log_tokens"]
+    silent = terminal.request([sys.executable, "-c", "pass"])
+    failed = terminal.request([sys.executable, "-c", "print('one'); raise SystemExit(1)"])
+    cut = terminal.request([sys.executable, "-c", "print('word ' * 900)"])
+    for response in (silent, failed, cut):  # Here the AI needs to know more than the output.
+        assert json.loads(to_text(response)) == response
 
 
 def test_a_script_that_worked_shows_only_its_end(terminal, scripts):  # noqa: F811

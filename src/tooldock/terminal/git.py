@@ -26,6 +26,7 @@ USUAL_DATE = re.compile(r"\w{3} (\w{3}) (\d{1,2}) [\d:]{8} (\d{4}) [+-]\d{4}$")
 MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 FILE = re.compile(r"diff --(?:git|cc|combined) (.+)$")
 TOTAL = re.compile(r" \d+ files? changed")
+ADVICE = re.compile(r"^(  |no changes .*|nothing .*) ?\((?:use|create/copy) .*\)$")
 SHORT_ID = 8
 
 
@@ -40,6 +41,12 @@ def reading_command(command: list[str]) -> str | None:
         elif not word.startswith("-"):
             return word if word in READING else None
     return None
+
+
+def without_advice(lines: list[str]) -> list[str]:
+    """Leave out what git status explains to beginners, such as: (use "git add" to track)."""
+    shorter = [ADVICE.sub(r"\1", line).rstrip() for line in lines]
+    return [new for new, old in zip(shorter, lines, strict=True) if new or not old]
 
 
 def shorten(kind: str, lines: list[str], max_tokens: int) -> dict:

@@ -46,9 +46,9 @@ Problems we found while using ToolDock.
 | 38 | Excel amounts can look 100 times too big | High | Fixed in v0.8.1 |
 | 39 | Words in Bangla and Hindi PDFs are not found | High | Partly fixed in v0.8.1 |
 | 40 | Pictures next to text in a PDF are left out without a message | High | Fixed in v0.8.1 |
-| 41 | Home shows a very small amount of money, which looks like ToolDock does not help | Medium | Open |
+| 41 | Home shows a very small amount of money, which looks like ToolDock does not help | Medium | Fixed, not released yet |
 | 42 | `git log` loses the newest commits, and `git diff` shows only the end | High | Fixed, not released yet |
-| 43 | A short output such as `git status` costs more with ToolDock than without it | Medium | Open |
+| 43 | A short output such as `git status` costs more with ToolDock than without it | Medium | Fixed, not released yet |
 | 44 | A search with a whole question finds fewer pages | High | Fixed, not released yet |
 | 45 | ToolDock cannot search all documents of a folder at once | Medium | Open |
 
@@ -602,7 +602,7 @@ We tried 6 real PDFs, two of them in Bangla, and 19 Excel files from real work. 
 **Problem:** After the first days, with 27 commands and 3 document requests, Home showed about $0.49. That looks like nothing.
 But the AI had 62% less to read, and that is what helps people with a monthly plan. On a day without work, it can even show a minus.
 
-**Fix:** Make "Your AI had 62% less to read" the big number. Show the money small below it. Show no minus when nothing was done yet.
+**Now:** "Your AI had 62% less to read" is the big number, and the money comes last. When nothing was done yet, Home says that and shows no minus.
 
 **Code:** `desktop/src/screens/Home.tsx`
 
@@ -613,7 +613,9 @@ The [comparison](comparison.md) has all numbers, and the [plan for version 2](ve
 - **42:** ToolDock kept the end of a long output. That is right for a build, but `git log` starts with the newest commit.
   **Now:** A long `git log` has one line for each commit, the newest first. A long `git diff` starts with a list of all changed files and the line where each one starts.
   **Code:** `src/tooldock/terminal/git.py`
-- **43:** `git status` needs 93 tokens, and 111 with ToolDock, because of the names around the text.
+- **43:** `git status` needed 93 tokens, and 111 with ToolDock, because of the names around the text.
+  **Now:** When a command worked and its whole output is short, the AI gets exactly that output and nothing around it. `git status` also comes without the advice for beginners.
+  **Code:** `to_text` in `src/tooldock/tools.py`
 - **44:** ToolDock searched for every word, also "what" and "the". And other documents changed the order of the results.
   **Now:** It leaves out everyday words, and only the document itself decides the order. The numbers are in the [comparison](comparison.md).
   **Code:** `src/tooldock/documents/search.py`, `src/tooldock/storage/cache.py`

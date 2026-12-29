@@ -99,7 +99,7 @@ class ToolBox:
             used = arguments if response["ok"] else {}
             self._recorder.record(
                 known,
-                estimate_tokens(to_json(response)),
+                estimate_tokens(to_text(response)),
                 source,
                 run_id=run_id,
                 folder_id=used.get("workspace_id"),
@@ -140,6 +140,18 @@ class ToolBox:
 
 def to_json(value: dict) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def to_text(response: dict) -> str:
+    """Write an answer for an AI.
+
+    When a command worked and its whole output is here, the AI gets only the output, exactly like
+    in a terminal. Anything around it would make a short output cost more than without ToolDock.
+    """
+    data = response.get("data", {})
+    if data.keys() == {"status", "output"} and data["status"] == "completed":
+        return data["output"]
+    return to_json(response)
 
 
 def _progress(progress: StillConverting) -> dict:

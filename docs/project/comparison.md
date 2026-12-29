@@ -92,9 +92,11 @@ The tables above show ToolDock 0.8.1. These repairs are done, but not released y
 |---|---|---|---|
 | `git log -20` | 1,142 | 564 | **507**, all 20 commits |
 | `git diff`, 8 files | 4,810 | 4,216 | **536**, all 8 files are named, and the AI can read each one |
-| `git status` | 205 | **85** | 229, not repaired yet |
+| `git status` | 184 | **79** | 126 |
+| `git show --stat` | 114 | 114 | 114 |
 
 ToolDock shows the first line of each commit message and the start of the changes. For more, the AI has to ask again.
+A short output that is complete now reaches the AI without anything around it, so it does not cost more than without ToolDock.
 
 **Search in company reports.** ToolDock leaves out everyday words, and other documents no longer change the order.
 To be fair, we also tested 43 questions about 20 other reports that we had not used before.

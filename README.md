@@ -10,7 +10,7 @@ It works with Codex, Claude Code and other AI apps, on Windows, Mac and Linux.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/home-dark.png">
-  <img src="docs/images/home-light.png" alt="The Home screen shows how many tokens and how much money ToolDock saved" width="800">
+  <img src="docs/images/home-light.png" alt="The Home screen shows that the AI had 73% less to read, and how many tokens and how much money that saved" width="800">
 </picture>
 
 *This picture and the one of Activity show example data.*

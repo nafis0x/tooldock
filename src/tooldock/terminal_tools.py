@@ -314,6 +314,8 @@ def _summary(box, run: dict, max_tokens: int) -> Result:
             data["note"] += " These are the results so far."
             return Result(data, _full_size(run), run["id"])
     elif run["status"] == "completed":
+        if result.get("git") == "status":
+            lines = git.without_advice(lines)
         short = _short_answer(lines, bool(result.get("script")), max_tokens)
         if short is None and result.get("git"):
             answer = git.shorten(result["git"], lines, max_tokens)

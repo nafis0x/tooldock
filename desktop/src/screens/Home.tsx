@@ -36,7 +36,9 @@ export function Home({ state, go, ask }: ScreenProps) {
         <Notice kind="warning"><p>Counting is off, so these numbers do not change.</p><Button onClick={() => go("Settings")}>Open Settings</Button></Notice>
       )}
       {usage && usage.apps.length === 0 && <Nothing state={state} go={go} />}
-      {usage && usage.apps.length > 0 && <Results usage={usage} go={go} />}
+      {usage && usage.apps.length > 0 && (
+        usage.commands.finished + usage.documents.requests > 0 ? <Results usage={usage} go={go} /> : <Quiet period={period} />
+      )}
     </Screen>
   );
 }
@@ -47,18 +49,18 @@ function Results({ usage, go }: { usage: Usage; go: ScreenProps["go"] }) {
   return (
     <>
       <section className="panel saved-panel">
-        <h2>{helped ? <>ToolDock saved you about <strong>{number(saved)}</strong> tokens</> : <>ToolDock used <strong>{number(-saved)}</strong> more tokens than it saved</>}</h2>
+        <h2>{helped && percent ? <>Your AI had <strong>{Math.min(percent, 99)}%</strong> less to read</> : helped ? <>Your AI had a little less to read</> : <>ToolDock used <strong>{number(-saved)}</strong> more tokens than it saved</>}</h2>
         <Compare without={full} using={sent} />
         <p>
-          {helped ? `Your AI had ${percent}% less to read. ` : "ToolDock saves the most with long documents, tests and builds. "}
-          <span className="soft">Tokens are small pieces of text that an AI reads. Fewer tokens cost less.</span>
+          {helped ? `That saved about ${number(saved)} tokens. ` : "ToolDock saves the most with long documents, tests and builds. "}
+          <span className="soft">Tokens are small pieces of text that an AI reads. With fewer tokens, your chats last longer.</span>
         </p>
       </section>
       <dl className="figures">
         <div>
-          <dt>Money saved</dt>
-          <dd>{helped ? money(usage.saved_dollars) : "$0.00"}</dd>
-          <dd className="note">About, with the API price of {price.model}. <button type="button" className="link" onClick={() => go("Settings")}>Change</button></dd>
+          <dt>Work done</dt>
+          <dd>{plural(commands.finished, "command")}</dd>
+          <dd className="note">and {plural(documents.requests, "document request")}</dd>
         </div>
         <div>
           <dt>Command time</dt>
@@ -66,9 +68,9 @@ function Results({ usage, go }: { usage: Usage; go: ScreenProps["go"] }) {
           <dd className="note">How long commands and tests ran</dd>
         </div>
         <div>
-          <dt>Work done</dt>
-          <dd>{plural(commands.finished, "command")}</dd>
-          <dd className="note">and {plural(documents.requests, "document request")}</dd>
+          <dt>Money saved</dt>
+          <dd>{helped ? money(usage.saved_dollars) : "$0.00"}</dd>
+          <dd className="note">About, with the API price of {price.model}. <button type="button" className="link" onClick={() => go("Settings")}>Change</button></dd>
         </div>
       </dl>
       <table className="numbers">
@@ -89,6 +91,17 @@ function Results({ usage, go }: { usage: Usage; go: ScreenProps["go"] }) {
         <Button icon="savings" onClick={() => go("Savings")}>See all numbers</Button>
       </div>
     </>
+  );
+}
+
+/** Nothing to compare yet. The small cost of the tool list would only look like a mistake. */
+function Quiet({ period }: { period: Period }) {
+  const when = { day: "today", month: "this month", year: "this year" }[period];
+  return (
+    <div className="empty">
+      <Icon name="savings" />
+      <p>Your AI has not read a document or run a command with ToolDock {when}.</p>
+    </div>
   );
 }
 

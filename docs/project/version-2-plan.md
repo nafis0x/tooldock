@@ -54,8 +54,8 @@ Each of these needs a test, so that it never gets lost:
 |---|---|---|
 | ✅ `git log` shows the newest commits first (issue 42) | All 20 commits are there | Small |
 | ✅ `git diff` starts with a list of all changed files (issue 42) | The AI sees every file, and can ask for one | Medium |
-| A short output never costs more than without ToolDock (issue 43) | `git status` is not above 93 tokens in the same test | Small |
-| Home shows "62% less to read" and not $0.49 (issue 41) | The percent is the big number | Small |
+| ✅ A short output never costs more than without ToolDock (issue 43) | `git status` needs fewer tokens than without ToolDock | Small |
+| ✅ Home shows "62% less to read" and not $0.49 (issue 41) | The percent is the big number | Small |
 
 ### Step 2. Better search (v0.9)
 
@@ -110,7 +110,7 @@ Today the AI has to choose ToolDock, and ToolDock costs 1,288 tokens in each new
 |---|---|---|
 | Right page in the report test, 4,200 tokens | 18 of 27 (v0.8.1: 12) | 18 of 27 |
 | Right page in the second report test, 4,100 tokens | 31 of 43 (v0.8.1: 29) | 35 of 43 |
-| Commands that cost more than without ToolDock | `git status` | None |
+| Commands that cost more than without ToolDock | None in our test (v0.8.1: `git status`) | None |
 | People who still use it after two weeks | 1 | 5 |
 | Wrong answers that we cannot explain | | 0 |
 

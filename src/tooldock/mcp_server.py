@@ -72,7 +72,7 @@ def build_server(
         response = await anyio.to_thread.run_sync(
             find_box(server).call, name, arguments or {}, abandon_on_cancel=True
         )
-        text = types.TextContent(type="text", text=tools.to_json(response))
+        text = types.TextContent(type="text", text=tools.to_text(response))
         return types.CallToolResult(content=[text], isError=not response["ok"])
 
     return server
