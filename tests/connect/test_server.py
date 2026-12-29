@@ -72,23 +72,28 @@ def test_tool_list_is_small_and_clear(client):
     assert sum(len(t.description) + len(json.dumps(t.inputSchema)) for t in listed) < 5000
 
 
-def test_only_harmless_tools_are_marked_as_read_only(client):
+def test_ai_apps_know_what_each_tool_can_do(client):
     async def work(session):
         return (await session.list_tools()).tools
 
-    marked = {
-        t.name
-        for t in talk(client.connection_id, work)
-        if t.annotations and t.annotations.readOnlyHint
+    hints = {t.name: t.annotations for t in talk(client.connection_id, work)}
+    given = {
+        name: (h.readOnlyHint, h.destructiveHint, h.idempotentHint, h.openWorldHint)
+        for name, h in hints.items()
     }
-    assert marked == {
-        "workspace_list",
-        "document_outline",
-        "document_search",
-        "document_read_section",
-        "terminal_status",
-        "terminal_get_errors",
-        "terminal_read_output",
+    # Reads only, can destroy, the same when repeated, reaches outside.
+    reads = (True, False, True, False)
+    assert given == {
+        "workspace_list": reads,
+        "document_outline": reads,
+        "document_search": reads,
+        "document_read_section": reads,
+        "document_export_markdown": (False, False, False, False),
+        "terminal_run": (False, True, False, True),
+        "terminal_status": reads,
+        "terminal_stop": (False, True, True, False),
+        "terminal_get_errors": reads,
+        "terminal_read_output": reads,
     }
 
 

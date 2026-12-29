@@ -32,7 +32,12 @@ class Tool:
     description: str
     arguments: type[Arguments]
     run: Callable
-    read_only: bool = False  # AI apps may run these without asking the user or a second AI.
+    # AI apps use these four hints to decide when to ask the user, so they must be right.
+    # Codex, for example, checks each call that is not read-only, which takes seconds.
+    read_only: bool = False
+    can_destroy: bool = False  # Such as deleting or changing a file, or ending a program.
+    same_when_repeated: bool = False  # Calling it twice does no more than calling it once.
+    reaches_outside: bool = False  # Such as the internet or files outside the allowed folder.
 
     def schema(self) -> dict:
         """Describe the inputs in few tokens. ToolDock checks the limits itself."""

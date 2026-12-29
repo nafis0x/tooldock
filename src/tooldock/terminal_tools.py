@@ -377,6 +377,8 @@ TERMINAL_TOOLS = (
         "Playwright you get exact counts and short failures. The first time, the user has to allow it.",
         RunArguments,
         terminal_run,
+        can_destroy=True,
+        reaches_outside=True,
     ),
     Tool(
         "terminal_status",
@@ -385,7 +387,14 @@ TERMINAL_TOOLS = (
         terminal_status,
         read_only=True,
     ),
-    Tool("terminal_stop", "Stop a run and everything it started.", RunIdArguments, terminal_stop),
+    Tool(
+        "terminal_stop",
+        "Stop a run and everything it started.",
+        RunIdArguments,
+        terminal_stop,
+        can_destroy=True,
+        same_when_repeated=True,
+    ),
     Tool(
         "terminal_get_errors",
         "Get the full error of one failed test.",
